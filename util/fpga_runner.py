@@ -5,6 +5,7 @@
 
 import argparse
 import asyncio
+import os
 import re
 import sys
 from pathlib import Path
@@ -125,6 +126,9 @@ async def poll_uart_checking_for(uart: serial.Serial, pattern: re.Pattern) -> st
 
 
 def find_uart(vid: int = 0x0403, pid: int = 0x6001) -> str | None:
+    # MOCHA_FPGA_UART names the board's UART when more than one FT232R is attached.
+    if uart := os.environ.get("MOCHA_FPGA_UART"):
+        return uart
     for port in serial.tools.list_ports.comports():
         if port.vid == vid and port.pid == pid:
             return port.device
