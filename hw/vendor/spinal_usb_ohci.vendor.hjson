@@ -1,0 +1,14 @@
+// Copyright lowRISC and contributors (COSMIC project).
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+// SPDX-License-Identifier: Apache-2.0
+{
+  name: "spinal_usb_ohci",
+  target_dir: "spinal_usb_ohci",
+
+  // SpinalHDL UsbOhci generated for Mocha; gen/ holds the generated Verilog (MIT).
+  upstream: {
+    url: "https://github.com/mdhayter/spinal-usb-ohci.git",
+    rev: "main",
+    only_subdir: "gen",
+  },
+}

@@ -1,0 +1,24 @@
+CAPI=2:
+# Copyright lowRISC and contributors (COSMIC project).
+# Licensed under the Apache License, Version 2.0, see LICENSE for details.
+# SPDX-License-Identifier: Apache-2.0
+
+name: "cosmic::spinal_usb_ohci"
+description: "SpinalHDL UsbOhci USB 1.1 OHCI host controller, generated for Mocha."
+
+filesets:
+  files_rtl:
+    files:
+      - spinal_usb_ohci/UsbOhciMocha.v
+    file_type: verilogSource
+
+  files_verilator_waiver:
+    files:
+      - lint/spinal_usb_ohci.vlt
+    file_type: vlt
+
+targets:
+  default:
+    filesets:
+      - tool_verilator ? (files_verilator_waiver)
+      - files_rtl
