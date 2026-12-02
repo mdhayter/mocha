@@ -93,3 +93,20 @@ set_property -dict { PACKAGE_PIN Y30   IOSTANDARD LVCMOS33 PULLTYPE PULLUP } [ge
 set_property -dict { PACKAGE_PIN V24   IOSTANDARD LVCMOS33 PULLTYPE PULLUP } [get_ports { jtag_tdi    }]; # JD3 (PMOD 3)
 set_property -dict { PACKAGE_PIN W22   IOSTANDARD LVCMOS33 PULLTYPE PULLUP } [get_ports { jtag_trst_n }]; # JD4 (PMOD 4)
 set_property -dict { PACKAGE_PIN U24   IOSTANDARD LVCMOS33                 } [get_ports { jtag_tdo    }]; # JD7 (PMOD 7)
+
+## USB host: TUSB1210 ULPI PHY, bank 32 (1.8 V). ULPI_CLK is the PHY's 60 MHz output (MRCC pin).
+set_property -dict { PACKAGE_PIN AD18  IOSTANDARD LVCMOS18 } [get_ports { ulpi_clk     }];
+set_property -dict { PACKAGE_PIN AE14  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[0] }];
+set_property -dict { PACKAGE_PIN AE15  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[1] }];
+set_property -dict { PACKAGE_PIN AC15  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[2] }];
+set_property -dict { PACKAGE_PIN AC16  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[3] }];
+set_property -dict { PACKAGE_PIN AB15  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[4] }];
+set_property -dict { PACKAGE_PIN AA15  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[5] }];
+set_property -dict { PACKAGE_PIN AD14  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[6] }];
+set_property -dict { PACKAGE_PIN AC14  IOSTANDARD LVCMOS18 } [get_ports { ulpi_data[7] }];
+set_property -dict { PACKAGE_PIN Y16   IOSTANDARD LVCMOS18 } [get_ports { ulpi_dir     }];
+set_property -dict { PACKAGE_PIN AA16  IOSTANDARD LVCMOS18 } [get_ports { ulpi_nxt     }];
+set_property -dict { PACKAGE_PIN AA17  IOSTANDARD LVCMOS18 } [get_ports { ulpi_stp     }];
+set_property -dict { PACKAGE_PIN AB14  IOSTANDARD LVCMOS18 } [get_ports { ulpi_rst_n   }];
+# The TPS2051's overcurrent flag (open drain); the pull-up keeps it inactive if none is fitted.
+set_property -dict { PACKAGE_PIN AF16  IOSTANDARD LVCMOS18 PULLTYPE PULLUP } [get_ports { usb_vbusoc_n }];

@@ -74,6 +74,16 @@ module chip_mocha_genesys2 #(
   output logic       eth_mdc,
   inout  logic       eth_mdio,
 
+  // USB host: TUSB1210 ULPI PHY (J7 bottom row USB-A, or J6 micro-AB) and the VBUS switch's
+  // overcurrent flag
+  input  logic       ulpi_clk,
+  output logic       ulpi_rst_n,
+  inout  wire  [7:0] ulpi_data,
+  input  logic       ulpi_dir,
+  input  logic       ulpi_nxt,
+  output logic       ulpi_stp,
+  input  logic       usb_vbusoc_n,
+
   // Debug JTAG
   input  logic jtag_tck,
   input  logic jtag_tms,
@@ -104,7 +114,8 @@ module chip_mocha_genesys2 #(
   // Rest of chip AXI crossbar address mapping
   axi_pkg::xbar_rule_64_t [xbar_cfg.NoAddrRules-1:0] addr_map;
   assign addr_map = '{
-    '{ idx: top_pkg::Ethernet, start_addr: top_pkg::EthernetBase, end_addr: top_pkg::EthernetBase + top_pkg::EthernetLength }
+    '{ idx: top_pkg::Ethernet, start_addr: top_pkg::EthernetBase, end_addr: top_pkg::EthernetBase + top_pkg::EthernetLength },
+    '{ idx: top_pkg::UsbOhci,  start_addr: top_pkg::UsbOhciBase,  end_addr: top_pkg::UsbOhciBase  + top_pkg::UsbOhciLength  }
   };
 
   // Internal clock signals
@@ -162,6 +173,11 @@ module chip_mocha_genesys2 #(
 
   // Ethernet interrupt line
   logic ethernet_irq;
+
+  // USB host controller DMA and interrupt
+  top_pkg::axi_req_t  usb_dma_req;
+  top_pkg::axi_resp_t usb_dma_resp;
+  logic               usb_irq;
 
   // SW-DV window AXI subordinate memory interface acting as a sink
   top_pkg::axi_dev_req_t            sw_dv_req;
@@ -323,12 +339,15 @@ module chip_mocha_genesys2 #(
     .rest_of_chip_req_o  (xbar_host_req[top_pkg::MochaAXICrossbar]),
     .rest_of_chip_resp_i (xbar_host_resp[top_pkg::MochaAXICrossbar]),
 
-    // External DMA host, unused
-    .ext_dma_req_i  ('0),
-    .ext_dma_resp_o ( ),
+    // External DMA host: the USB host controller
+    .ext_dma_req_i  (usb_dma_req),
+    .ext_dma_resp_o (usb_dma_resp),
 
     // Ethernet IRQ
     .ethernet_irq_i (ethernet_irq),
+
+    // USB host controller IRQ
+    .usb_irq_i (usb_irq),
 
     // Debug module JTAG tie-off
     .dm_jtag_tck    (jtag_tck),
@@ -608,6 +627,33 @@ module chip_mocha_genesys2 #(
 
     // Ethernet PHY reset
     .eth_phy_reset_no   (eth_phyrst_n)
+  );
+
+  // USB host: OHCI and the TUSB1210 bridge
+  usb_ohci_wrapper u_usb_ohci_wrapper (
+    .clk_i  (u_top_chip_system.clkmgr_clocks.clk_main_infra),
+    .rst_ni (u_top_chip_system.rstmgr_resets.rst_main_n[rstmgr_pkg::DomainMainSel]),
+
+    // Control registers, from the rest of chip crossbar
+    .axi_req_i  (xbar_device_req[top_pkg::UsbOhci]),
+    .axi_resp_o (xbar_device_resp[top_pkg::UsbOhci]),
+
+    // DMA, to the primary crossbar
+    .dma_req_o  (usb_dma_req),
+    .dma_resp_i (usb_dma_resp),
+
+    .irq_o (usb_irq),
+
+    // TUSB1210 ULPI and the VBUS switch's overcurrent flag
+    .ulpi_clk_i    (ulpi_clk),
+    .ulpi_rst_no   (ulpi_rst_n),
+    .ulpi_data_io  (ulpi_data),
+    .ulpi_dir_i    (ulpi_dir),
+    .ulpi_nxt_i    (ulpi_nxt),
+    .ulpi_stp_o    (ulpi_stp),
+    .usb_vbusoc_ni (usb_vbusoc_n),
+
+    .debug_o ( )
   );
 
   // SW-DV window: read-only HW_ID register.
