@@ -119,6 +119,9 @@ module top_chip_verilator (
     .rest_of_chip_req_o  ( ), // Rest of chip AXI tie-off
     .rest_of_chip_resp_i ('0),
 
+    .ext_dma_req_i  ('0), // External DMA host tie-off
+    .ext_dma_resp_o ( ),
+
     .ethernet_irq_i ('0), // Ethernet interrupt in tie-off.
 
     .dm_jtag_tck    (jtag_tck),

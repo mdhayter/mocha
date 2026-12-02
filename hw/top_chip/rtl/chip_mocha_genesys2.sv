@@ -326,6 +326,10 @@ module chip_mocha_genesys2 #(
     .rest_of_chip_req_o  (xbar_host_req[top_pkg::MochaAXICrossbar]),
     .rest_of_chip_resp_i (xbar_host_resp[top_pkg::MochaAXICrossbar]),
 
+    // External DMA host, unused
+    .ext_dma_req_i  ('0),
+    .ext_dma_resp_o ( ),
+
     // Ethernet IRQ
     .ethernet_irq_i (ethernet_irq),
 
