@@ -66,3 +66,17 @@ create_clock -period 66.667 -waveform {0 33.333} -name spi_dev_csb_pin [get_port
 
 ## SPI Device CSB asynchronous with all other clocks
 set_clock_groups -asynchronous -group [get_clocks spi_dev_csb_pin -include_generated_clocks];
+
+## USB host: the TUSB1210's 60 MHz ULPI output clock. Interface timing at the PHY (TUSB1210
+## datasheet 6.14, output clock mode): its outputs change 1.2-5 ns after CLK; its inputs need
+## 6 ns setup and 0 ns hold. Board traces are short and ignored. In 6-pin serial mode DATA
+## carries the host controller's line signals, which the bridge passes through; those paths end
+## in synchronisers or the PHY's asynchronous serial inputs.
+create_clock -period 16.667 -waveform {0 8.333} -name ulpi_clk_pin [get_ports ulpi_clk];
+set_input_delay  -clock ulpi_clk_pin -max 5.0 [get_ports {ulpi_data[*] ulpi_dir ulpi_nxt}];
+set_input_delay  -clock ulpi_clk_pin -min 1.2 [get_ports {ulpi_data[*] ulpi_dir ulpi_nxt}];
+set_output_delay -clock ulpi_clk_pin -max 6.0 [get_ports {ulpi_data[*] ulpi_stp}];
+set_output_delay -clock ulpi_clk_pin -min 0.0 [get_ports {ulpi_data[*] ulpi_stp}];
+
+## ULPI clock asynchronous with all other clocks
+set_clock_groups -asynchronous -group [get_clocks ulpi_clk_pin];

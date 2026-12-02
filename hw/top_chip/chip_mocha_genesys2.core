@@ -12,9 +12,12 @@ filesets:
       - lowrisc:ethernet:axi_top
       - lowrisc:mocha:rng
       - pulp-platform.org::axi
+      - cosmic::spinal_usb_ohci
+      - cosmic::usb_ulpi_fs_serial
     files:
       - rtl/clkgen_xil7series.sv
       - rtl/ethernet_wrapper.sv
+      - rtl/usb_ohci_wrapper.sv
       - rtl/chip_mocha_genesys2.sv
     file_type: systemVerilogSource
 

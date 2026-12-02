@@ -272,6 +272,7 @@ module tb;
     .ext_dma_resp_o       (                     ),
     // Ethernet interrupt in tie-off.
     .ethernet_irq_i       ('0                   ),
+    .usb_irq_i            ('0                   ),
     // Debug module JTAG.
     .dm_jtag_tck          (dm_jtag_if.tck       ),
     .dm_jtag_tms          (dm_jtag_if.tms       ),
