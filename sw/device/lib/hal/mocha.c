@@ -15,6 +15,7 @@ static const uintptr_t rom_base = 0x80000ul;
 static const uintptr_t mailbox_base = 0x20010000ul;
 static const uintptr_t dv_window_base = 0x20020000ul;
 static const uintptr_t ethernet_base = 0x30000000ul;
+static const uintptr_t usb_ohci_base = 0x30008000ul;
 static const uintptr_t gpio_base = 0x40000000ul;
 static const uintptr_t clkmgr_base = 0x40020000ul;
 static const uintptr_t rstmgr_base = 0x40030000ul;
@@ -81,6 +82,15 @@ ethernet_t mocha_system_ethernet(void)
     return (ethernet_t)create_mmio_capability(ethernet_base, 0x8000u);
 #else /* !defined(__CHERI_PURE_CAPABILITY__) */
     return (ethernet_t)ethernet_base;
+#endif /* defined(__CHERI_PURE_CAPABILITY__) */
+}
+
+usb_ohci_t mocha_system_usb_ohci(void)
+{
+#if defined(__CHERI_PURE_CAPABILITY__)
+    return (usb_ohci_t)create_mmio_capability(usb_ohci_base, 0x1000u);
+#else /* !defined(__CHERI_PURE_CAPABILITY__) */
+    return (usb_ohci_t)usb_ohci_base;
 #endif /* defined(__CHERI_PURE_CAPABILITY__) */
 }
 
