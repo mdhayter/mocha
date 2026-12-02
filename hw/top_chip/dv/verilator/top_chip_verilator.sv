@@ -121,6 +121,7 @@ module top_chip_verilator (
     .ext_dma_resp_o ( ),
 
     .ethernet_irq_i ('0), // Ethernet interrupt in tie-off.
+    .usb_irq_i      ('0), // USB host controller interrupt in tie-off.
 
     .dm_jtag_tck    (jtag_tck),
     .dm_jtag_tms    (jtag_tms),
