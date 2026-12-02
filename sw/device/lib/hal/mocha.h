@@ -34,9 +34,10 @@ enum : uint64_t {
 
 static const uintptr_t sram_base = 0x10000000ul;
 static const uint64_t sram_length = 0x00020000ul;
-/* Window of the AXI port that leads out to the rest of the chip, the Ethernet MAC on the FPGA */
+/* Window of the AXI port that leads out to the rest of the chip: the Ethernet MAC on the FPGA and
+ * the Genesys 2's USB host controller */
 static const uintptr_t rest_of_chip_base = 0x30000000ul;
-static const uint64_t rest_of_chip_length = 0x00008000ul;
+static const uint64_t rest_of_chip_length = 0x00020000ul;
 static const uintptr_t dram_base = 0x80000000ul;
 
 /* In order of memory map */

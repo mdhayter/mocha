@@ -72,7 +72,7 @@ package top_pkg;
   localparam longint unsigned DebugMemLength     = 64'h0000_1000;
   localparam longint unsigned MailboxLength      = 64'h0001_0000;
   localparam longint unsigned SwDvWindowLength   = 64'h0000_0100;
-  localparam longint unsigned RestOfChipLength   = 64'h0000_8000;
+  localparam longint unsigned RestOfChipLength   = 64'h0002_0000;
   localparam longint unsigned TlCrossbarLength   = 64'h1000_0000;
   localparam longint unsigned DRAMPhysicalLength = 64'h4000_0000;
 
@@ -91,7 +91,7 @@ package top_pkg;
 
   // Rest of chip AXI crossbar parameters
   localparam int RestOfChipAxiXbarHosts   = 1;
-  localparam int RestOfChipAxiXbarDevices = 1;
+  localparam int RestOfChipAxiXbarDevices = 2;
 
   // Rest of chip AXI crossbar hosts and devices
   typedef enum int unsigned {
@@ -99,18 +99,22 @@ package top_pkg;
   } rest_of_chip_axi_hosts_t;
 
   typedef enum int unsigned {
-    Ethernet = 0
+    Ethernet = 0,
+    UsbOhci  = 1
   } rest_of_chip_axi_devices_t;
 
   typedef enum longint unsigned {
-    EthernetBase = 64'h3000_0000
+    EthernetBase = 64'h3000_0000,
+    UsbOhciBase  = 64'h3001_0000
   } rest_of_chip_axi_addr_start_t;
 
   // Memory lengths
   localparam longint unsigned EthernetLength = 64'h0000_8000;
+  localparam longint unsigned UsbOhciLength  = 64'h0000_1000;
 
   // Memory address masks
   localparam longint unsigned EthernetMask = EthernetLength - 1;
+  localparam longint unsigned UsbOhciMask  = UsbOhciLength - 1;
 
   // Entropy source parameters
   localparam int EntropySrcRngBusWidth           = 16;

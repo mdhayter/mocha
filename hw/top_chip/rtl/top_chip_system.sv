@@ -82,6 +82,9 @@ module top_chip_system #(
   // Ethernet IRQ in
   input  logic ethernet_irq_i,
 
+  // USB host controller IRQ in
+  input  logic usb_irq_i,
+
   // Debug module JTAG signals.
   input  logic dm_jtag_tck,
   input  logic dm_jtag_tms,
@@ -257,7 +260,8 @@ module top_chip_system #(
   logic [31:0] intr_vector;
 
   assign intr_vector[     31] = ethernet_irq_i;
-  assign intr_vector[30 : 12] = '0;  // Reserved for future use.
+  assign intr_vector[     30] = usb_irq_i;
+  assign intr_vector[29 : 12] = '0;  // Reserved for future use.
   assign intr_vector[     11] = mailbox_main_irq;
   assign intr_vector[     10] = pwrmgr_wakeup_irq;
   assign intr_vector[      9] = gpio_irq;
