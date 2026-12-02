@@ -14,6 +14,12 @@ from pathlib import Path
 PROJECT_ROOT = Path.resolve(Path(__file__)).parent.parent
 
 DEFAULT_ROOT = PROJECT_ROOT / "sw"
+# Vendored code keeps its upstream style.
+VENDOR_DIR = PROJECT_ROOT / "sw" / "vendor"
+
+
+def is_vendored(directory: Path) -> bool:
+    return VENDOR_DIR in [directory.resolve(), *directory.resolve().parents]
 
 
 def main():
@@ -31,7 +37,7 @@ def main():
         Path(directory) / file
         for directory, _, files in os.walk(args.root)
         for file in files
-        if Path(file).suffix in format_extensions
+        if Path(file).suffix in format_extensions and not is_vendored(Path(directory))
     ]
 
     cmd = "clang-format"
