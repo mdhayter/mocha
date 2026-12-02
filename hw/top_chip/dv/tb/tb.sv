@@ -115,6 +115,7 @@ module tb;
 
   `AXI_MON_MGR(u_axi_mon_cva6,       top_pkg::CVA6,       "m_mgr_axi_CVA6");
   `AXI_MON_MGR(u_axi_mon_dm_host,    top_pkg::DM_HOST,    "m_mgr_axi_DM_HOST");
+  `AXI_MON_MGR(u_axi_mon_ext_dma,    top_pkg::EXT_DMA,    "m_mgr_axi_EXT_DMA");
   `AXI_MON_SUB(u_axi_mon_romctrlmem, top_pkg::RomCtrlMem, "m_sub_axi_RomCtrlMem");
   `AXI_MON_SUB(u_axi_mon_sram,       top_pkg::SRAM,       "m_sub_axi_SRAM");
   `AXI_MON_SUB(u_axi_mon_dm_dev,     top_pkg::DM_DEV,     "m_sub_axi_DM_DEV");
@@ -208,6 +209,9 @@ module tb;
     // Rest of chip AXI tie-off.
     .rest_of_chip_req_o   (                 ),
     .rest_of_chip_resp_i  ('0               ),
+    // External DMA host tie-off.
+    .ext_dma_req_i        ('0               ),
+    .ext_dma_resp_o       (                 ),
     // Ethernet interrupt in tie-off.
     .ethernet_irq_i       ('0               ),
     // Debug module JTAG tie-off.
