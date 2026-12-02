@@ -1,0 +1,27 @@
+// Copyright lowRISC and contributors (COSMIC project).
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+// SPDX-License-Identifier: Apache-2.0
+{
+  name: "tinyusb",
+  target_dir: "tinyusb",
+  patch_dir: "patches/tinyusb",
+
+  // TinyUSB (MIT), for its USB host stack and OHCI host controller driver.
+  upstream: {
+    url: "https://github.com/hathach/tinyusb.git",
+    rev: "0.21.0",
+  },
+
+  mapping: [
+    {from: "LICENSE",             to: "LICENSE"},
+    {from: "src/tusb.c",          to: "src/tusb.c"},
+    {from: "src/tusb.h",          to: "src/tusb.h"},
+    {from: "src/tusb_option.h",   to: "src/tusb_option.h"},
+    {from: "src/common",          to: "src/common"},
+    {from: "src/osal",            to: "src/osal"},
+    {from: "src/host",            to: "src/host"},
+    {from: "src/class/msc",       to: "src/class/msc"},
+    {from: "src/class/hid",       to: "src/class/hid"},
+    {from: "src/portable/ohci",   to: "src/portable/ohci", patch_dir: "ohci"},
+  ],
+}
