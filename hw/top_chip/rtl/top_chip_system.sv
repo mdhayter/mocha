@@ -73,6 +73,11 @@ module top_chip_system #(
   output top_pkg::axi_dev_req_t  rest_of_chip_req_o,
   input  top_pkg::axi_dev_resp_t rest_of_chip_resp_i,
 
+  // External DMA AXI host interface, a host port of the primary crossbar. Synchronous to clk_i
+  // (clk_main_infra). Tie off when unused.
+  input  top_pkg::axi_req_t  ext_dma_req_i,
+  output top_pkg::axi_resp_t ext_dma_resp_o,
+
   // Ethernet IRQ in
   input  logic ethernet_irq_i,
 
@@ -423,6 +428,10 @@ module top_chip_system #(
   // Rest of chip AXI passthrough
   assign rest_of_chip_req_o                    = xbar_device_req[top_pkg::RestOfChip];
   assign xbar_device_resp[top_pkg::RestOfChip] = rest_of_chip_resp_i;
+
+  // External DMA host passthrough
+  assign xbar_host_req[top_pkg::EXT_DMA] = ext_dma_req_i;
+  assign ext_dma_resp_o                  = xbar_host_resp[top_pkg::EXT_DMA];
 
   // Primary AXI crossbar
   axi_xbar #(

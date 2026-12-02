@@ -32,13 +32,14 @@ package top_pkg;
   localparam int TL_SZW = $clog2($clog2(TL_DBW)+1);
 
   // Mocha AXI crossbar parameters
-  localparam int AxiXbarHosts   = 2;
+  localparam int AxiXbarHosts   = 3;
   localparam int AxiXbarDevices = 8;
 
   // Mocha AXI crossbar hosts and devices
   typedef enum int unsigned {
     CVA6 = 0,
-    DM_HOST = 1
+    DM_HOST = 1,
+    EXT_DMA = 2  // DMA from a device outside top_chip_system (ext_dma_req_i)
   } axi_hosts_t;
 
   typedef enum int unsigned {
