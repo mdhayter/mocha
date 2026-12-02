@@ -1,0 +1,185 @@
+/* Copyright lowRISC and contributors (COSMIC project).
+ * Licensed under the Apache License, Version 2.0; see LICENSE for details.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// The operational registers of an OHCI 1.0a USB host controller with one root hub port
+// (SpinalHDL UsbOhci, as instantiated on the Genesys 2). Names and layout follow the OHCI
+// specification, chapter 7. Several registers mean different things when read and written
+// (HcCommandStatus and the root hub registers); the fields describe the read view, and each
+// register's description gives the write view.
+
+addrmap usb_ohci {
+    desc = "OHCI USB 1.1 host controller. 32-bit registers, 12-bit address.";
+
+    reg {
+        desc = "HcRevision: the OHCI version, in BCD.";
+        field { sw = r; hw = w; reset = 0x10; desc = "Revision: 0x10 for OHCI 1.0."; } REV[7:0];
+    } HC_REVISION @ 0x00;
+
+    reg {
+        desc = "HcControl: the controller's operating modes.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Control/bulk service ratio, minus 1."; } CBSR[1:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Periodic list enable."; } PLE[2:2];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Isochronous enable."; } IE[3:3];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Control list enable."; } CLE[4:4];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Bulk list enable."; } BLE[5:5];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Functional state: 0 reset, 1 resume, 2 operational, 3 suspend."; } HCFS[7:6];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Interrupt routing (to SMI; unused here)."; } IR[8:8];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Remote wakeup connected."; } RWC[9:9];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Remote wakeup enable."; } RWE[10:10];
+    } HC_CONTROL @ 0x04;
+
+    reg {
+        desc = "HcCommandStatus. Writing 1 to HCR, CLF, BLF or OCR sets it; writing 0 has no effect.";
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Host controller reset; clears itself when done (within 10 us)."; } HCR[0:0];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Control list filled."; } CLF[1:1];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Bulk list filled."; } BLF[2:2];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Ownership change request."; } OCR[3:3];
+        field { sw = r; hw = w; reset = 0x0; desc = "Scheduling overrun count."; } SOC[17:16];
+    } HC_COMMAND_STATUS @ 0x08;
+
+    reg {
+        desc = "HcInterruptStatus. Write 1 to clear.";
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Scheduling overrun."; } SO[0:0];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Writeback done head."; } WDH[1:1];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Start of frame."; } SF[2:2];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Resume detected."; } RD[3:3];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Unrecoverable error."; } UE[4:4];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Frame number overflow."; } FNO[5:5];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Root hub status change."; } RHSC[6:6];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Ownership change."; } OC[30:30];
+    } HC_INTERRUPT_STATUS @ 0x0C;
+
+    reg {
+        desc = "HcInterruptEnable. Write 1 to enable; reads give the enabled set.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Scheduling overrun."; } SO[0:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Writeback done head."; } WDH[1:1];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Start of frame."; } SF[2:2];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Resume detected."; } RD[3:3];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Unrecoverable error."; } UE[4:4];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Frame number overflow."; } FNO[5:5];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Root hub status change."; } RHSC[6:6];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Ownership change."; } OC[30:30];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Master interrupt enable."; } MIE[31:31];
+    } HC_INTERRUPT_ENABLE @ 0x10;
+
+    reg {
+        desc = "HcInterruptDisable. Write 1 to disable; reads give the enabled set.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Scheduling overrun."; } SO[0:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Writeback done head."; } WDH[1:1];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Start of frame."; } SF[2:2];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Resume detected."; } RD[3:3];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Unrecoverable error."; } UE[4:4];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Frame number overflow."; } FNO[5:5];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Root hub status change."; } RHSC[6:6];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Ownership change."; } OC[30:30];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Master interrupt enable."; } MIE[31:31];
+    } HC_INTERRUPT_DISABLE @ 0x14;
+
+    reg {
+        desc = "HcHCCA: the physical address of the 256-byte host controller communications area.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Address bits 31:8."; } HCCA[31:8];
+    } HC_HCCA @ 0x18;
+
+    reg {
+        desc = "HcPeriodCurrentED: the current periodic endpoint descriptor.";
+        field { sw = r; hw = w; reset = 0x0; desc = "Address bits 31:4."; } PCED[31:4];
+    } HC_PERIOD_CURRENT_ED @ 0x1C;
+
+    reg {
+        desc = "HcControlHeadED: the first endpoint descriptor of the control list.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Address bits 31:4."; } CHED[31:4];
+    } HC_CONTROL_HEAD_ED @ 0x20;
+
+    reg {
+        desc = "HcControlCurrentED: the current endpoint descriptor of the control list.";
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Address bits 31:4."; } CCED[31:4];
+    } HC_CONTROL_CURRENT_ED @ 0x24;
+
+    reg {
+        desc = "HcBulkHeadED: the first endpoint descriptor of the bulk list.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Address bits 31:4."; } BHED[31:4];
+    } HC_BULK_HEAD_ED @ 0x28;
+
+    reg {
+        desc = "HcBulkCurrentED: the current endpoint descriptor of the bulk list.";
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Address bits 31:4."; } BCED[31:4];
+    } HC_BULK_CURRENT_ED @ 0x2C;
+
+    reg {
+        desc = "HcDoneHead: the last completed transfer descriptor.";
+        field { sw = r; hw = w; reset = 0x0; desc = "Address bits 31:4."; } DH[31:4];
+    } HC_DONE_HEAD @ 0x30;
+
+    reg {
+        desc = "HcFmInterval: the frame interval and the largest data packet per frame.";
+        field { sw = rw; hw = r; reset = 0x2EDF; desc = "Frame interval in 12 MHz bit times, minus 1 (11999 for 1 ms)."; } FI[13:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Largest data packet, in bit times."; } FSMPS[30:16];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Frame interval toggle: flip on every write to FI."; } FIT[31:31];
+    } HC_FM_INTERVAL @ 0x34;
+
+    reg {
+        desc = "HcFmRemaining: bit times left in the current frame.";
+        field { sw = r; hw = w; reset = 0x0; desc = "Frame remaining."; } FR[13:0];
+        field { sw = r; hw = w; reset = 0x0; desc = "Frame remaining toggle."; } FRT[31:31];
+    } HC_FM_REMAINING @ 0x38;
+
+    reg {
+        desc = "HcFmNumber: the frame counter.";
+        field { sw = r; hw = w; reset = 0x0; desc = "Frame number."; } FN[15:0];
+    } HC_FM_NUMBER @ 0x3C;
+
+    reg {
+        desc = "HcPeriodicStart: when in the frame the periodic list starts.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Periodic start, in bit times (typically 90% of FI)."; } PS[13:0];
+    } HC_PERIODIC_START @ 0x40;
+
+    reg {
+        desc = "HcLSThreshold: the latest a low-speed transaction may start.";
+        field { sw = rw; hw = r; reset = 0x628; desc = "Low-speed threshold, in bit times."; } LST[11:0];
+    } HC_LS_THRESHOLD @ 0x44;
+
+    reg {
+        desc = "HcRhDescriptorA: root hub characteristics.";
+        field { sw = r; hw = w; reset = 0x1; desc = "Number of downstream ports."; } NDP[7:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Power switching mode: 0 all ports together, 1 per port."; } PSM[8:8];
+        field { sw = rw; hw = r; reset = 0x0; desc = "No power switching: ports are always powered."; } NPS[9:9];
+        field { sw = r; hw = w; reset = 0x0; desc = "Device type: always 0 (not a compound device)."; } DT[10:10];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Overcurrent protection mode: 0 all ports together, 1 per port."; } OCPM[11:11];
+        field { sw = rw; hw = r; reset = 0x0; desc = "No overcurrent protection."; } NOCP[12:12];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Power-on to power-good time, in units of 2 ms."; } POTPGT[31:24];
+    } HC_RH_DESCRIPTOR_A @ 0x48;
+
+    reg {
+        desc = "HcRhDescriptorB: per-port removable and power-control flags.";
+        field { sw = rw; hw = r; reset = 0x0; desc = "Device removable, bit N for port N."; } DR[15:0];
+        field { sw = rw; hw = r; reset = 0x0; desc = "Port power control mask, bit N for port N."; } PPCM[31:16];
+    } HC_RH_DESCRIPTOR_B @ 0x4C;
+
+    reg {
+        desc = "HcRhStatus: root hub status. Writes: bit 0 clears global power, bit 15 sets remote wakeup enable, bit 16 sets global power, bit 17 clears OCIC, bit 31 clears remote wakeup enable.";
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Local power status (reads 0); write 1: clear global power."; } LPS[0:0];
+        field { sw = r; hw = w; reset = 0x0; desc = "Overcurrent indicator (global overcurrent mode)."; } OCI[1:1];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Device remote wakeup enable."; } DRWE[15:15];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Local power status change (reads 0); write 1: set global power."; } LPSC[16:16];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Overcurrent indicator change."; } OCIC[17:17];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Write 1: clear remote wakeup enable."; } CRWE[31:31];
+    } HC_RH_STATUS @ 0x50;
+
+    reg {
+        desc = "HcRhPortStatus[1]: root port 1 status. Writes: bit 0 clears port enable, bit 1 sets port enable, bit 2 sets suspend, bit 3 clears suspend, bit 4 sets reset, bit 8 sets power, bit 9 clears power; bits 16-20 are write 1 to clear.";
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Current connect status; write 1: clear port enable."; } CCS[0:0];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Port enable status; write 1: set port enable."; } PES[1:1];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Port suspend status; write 1: set port suspend."; } PSS[2:2];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Port overcurrent indicator; write 1: clear port suspend."; } POCI[3:3];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Port reset status; write 1: set port reset."; } PRS[4:4];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Port power status; write 1: set port power."; } PPS[8:8];
+        field { sw = rw; hw = rw; reset = 0x0; desc = "Low-speed device attached; write 1: clear port power."; } LSDA[9:9];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Connect status change."; } CSC[16:16];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Port enable status change."; } PESC[17:17];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Port suspend status change."; } PSSC[18:18];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Port overcurrent indicator change."; } OCIC[19:19];
+        field { sw = rw; hw = rw; onwrite = woclr; reset = 0x0; desc = "Port reset status change."; } PRSC[20:20];
+    } HC_RH_PORT_STATUS @ 0x54;
+};
