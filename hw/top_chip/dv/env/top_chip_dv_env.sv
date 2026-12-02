@@ -132,6 +132,8 @@ function void top_chip_dv_env::build_phase(uvm_phase phase);
   m_mgr_axi = new[top_pkg::AxiXbarHosts];
   m_mgr_axi[top_pkg::CVA6]    = axi_agent::type_id::create("m_mgr_axi_CVA6", this);
   m_mgr_axi[top_pkg::DM_HOST] = axi_agent::type_id::create("m_mgr_axi_DM_HOST", this);
+  // Tied off in the testbench, so not connected to the scoreboard.
+  m_mgr_axi[top_pkg::EXT_DMA] = axi_agent::type_id::create("m_mgr_axi_EXT_DMA", this);
 
   m_sub_axi = new[top_pkg::AxiXbarDevices];
   m_sub_axi[top_pkg::RomCtrlMem] = axi_agent::type_id::create("m_sub_axi_RomCtrlMem", this);
