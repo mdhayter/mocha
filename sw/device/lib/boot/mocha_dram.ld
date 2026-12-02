@@ -12,3 +12,12 @@ MEMORY {
 
 _stack_len = 0x1000; /* 4 KiB */
 INCLUDE mocha.ld
+
+/* Data that a DMA device writes (the USB host controller's descriptors and buffers), in SRAM,
+ * which the core doesn't cache. Not loaded and not cleared: its users initialise it. */
+SECTIONS {
+    .sram_uncached (NOLOAD) : ALIGN(256) {
+        *(.sram_uncached)
+        *(.sram_uncached.*)
+    } > SRAM
+}
