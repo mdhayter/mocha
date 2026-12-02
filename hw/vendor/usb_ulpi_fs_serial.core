@@ -1,0 +1,30 @@
+CAPI=2:
+# Copyright lowRISC and contributors (COSMIC project).
+# Licensed under the Apache License, Version 2.0, see LICENSE for details.
+# SPDX-License-Identifier: Apache-2.0
+
+name: "cosmic::usb_ulpi_fs_serial"
+description: "TUSB1210 bridge: a USB FS/LS controller to a ULPI PHY in 6-pin serial mode."
+
+filesets:
+  files_rtl:
+    depend:
+      - lowrisc:prim:assert
+      - lowrisc:prim:flop_2sync
+      - lowrisc:prim:rst_sync
+      - lowrisc:prim:mubi
+    files:
+      - usb_ulpi_fs_serial/rtl/usb_ulpi_pkg.sv
+      - usb_ulpi_fs_serial/rtl/usb_ulpi_fs_serial.sv
+    file_type: systemVerilogSource
+
+  files_verilator_waiver:
+    depend:
+      # common waivers (unused package parameters)
+      - lowrisc:lint:common
+
+targets:
+  default:
+    filesets:
+      - tool_verilator ? (files_verilator_waiver)
+      - files_rtl
