@@ -1,0 +1,20 @@
+// Copyright lowRISC and contributors (COSMIC project).
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+// SPDX-License-Identifier: Apache-2.0
+{
+  name: "usb_ulpi_fs_serial",
+  target_dir: "usb_ulpi_fs_serial",
+
+  // A TUSB1210 serial-mode bridge (Apache-2.0), in its host role for a USB host controller's
+  // root port.
+  upstream: {
+    url: "https://github.com/mdhayter/usb-ulpi-fs-serial.git",
+    rev: "main",
+  },
+
+  mapping: [
+    {from: "hw/ip/usb_ulpi_fs_serial/rtl/usb_ulpi_fs_serial.sv", to: "rtl/usb_ulpi_fs_serial.sv"},
+    {from: "hw/ip/usb_ulpi_fs_serial/rtl/usb_ulpi_pkg.sv",       to: "rtl/usb_ulpi_pkg.sv"},
+    {from: "LICENSE",                                             to: "LICENSE"},
+  ],
+}
