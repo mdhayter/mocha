@@ -125,7 +125,7 @@ package top_pkg;
   // Set to use entropy_src's stub instead of the full block: the same registers and interrupts,
   // with an LFSR (mixed with the noise source) in place of the health tests and the conditioner.
   // It saves most of the block's area. Not for security use.
-  localparam bit EntropySrcStub                  = 1'b0;
+  localparam bit EntropySrcStub                  = 1'b1;
 
   // Tag controller parameters
   localparam int     unsigned CapSizeBits              = 128;
