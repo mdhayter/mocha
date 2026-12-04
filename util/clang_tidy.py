@@ -16,12 +16,16 @@ PROJECT_ROOT = Path.resolve(Path(__file__)).parent.parent
 
 # build directory
 BUILD_DIR = PROJECT_ROOT / Path("build/sw")
+# Vendored code is not held to our checks.
+VENDOR_DIR = Path("sw/vendor")
 
 
 def main():
     c_files = []
     tidy_extensions = [".c", ".cc", ".h", ".hh"]
     for directory, _, files in os.walk(PROJECT_ROOT / Path("sw")):
+        if (PROJECT_ROOT / VENDOR_DIR) in [Path(directory), *Path(directory).parents]:
+            continue
         c_files.extend(
             Path(directory) / Path(file) for file in files if (Path(file).suffix in tidy_extensions)
         )

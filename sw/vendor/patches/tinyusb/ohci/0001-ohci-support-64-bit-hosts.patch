@@ -1,0 +1,203 @@
+From ded7c38f997fba94aa716536ca9575471fc1fcd5 Mon Sep 17 00:00:00 2001
+From: Mark Hayter <mark.hayter@gmail.com>
+Date: Wed, 2 Dec 2026 17:24:08 +0000
+Subject: [PATCH 1/2] ohci: support 64-bit hosts
+
+The general transfer descriptor declared CurrentBufferPointer and
+BufferEnd as C pointers, which are 8 bytes on a 64-bit CPU, so
+ohci_gtd_t was 24 bytes and failed its size check. Declare them as
+uint32_t physical addresses, like the other descriptor fields, and cast
+between pointers and the 32-bit fields through uintptr_t.
+---
+ ohci.c | 46 +++++++++++++++++++++++-----------------------
+ ohci.h |  4 ++--
+ 2 files changed, 25 insertions(+), 25 deletions(-)
+
+diff --git a/ohci.c b/ohci.c
+index 4b248d9..553d202 100644
+--- a/ohci.c
++++ b/ohci.c
+@@ -203,7 +203,7 @@ bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {
+   tu_memclr(&ohci_data, sizeof(ohci_data_t));
+   // assign all interrupt pointers to period head ed
+   for(uint8_t i=0; i<32; i++) {
+-    ohci_data.hcca.interrupt_table[i] = (uint32_t) _phys_addr(&ohci_data.period_head_ed);
++    ohci_data.hcca.interrupt_table[i] = (uint32_t)(uintptr_t) _phys_addr(&ohci_data.period_head_ed);
+   }
+ 
+   ohci_data.control[0].ed.w0.skip  = 1;
+@@ -229,9 +229,9 @@ bool hcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {
+   while( OHCI_REG->command_status_bit.controller_reset ) {} // should not take longer than 10 us
+ 
+   //------------- init ohci registers -------------//
+-  OHCI_REG->control_head_ed = (uint32_t) _phys_addr(&ohci_data.control[0].ed);
+-  OHCI_REG->bulk_head_ed    = (uint32_t) _phys_addr(&ohci_data.bulk_head_ed);
+-  OHCI_REG->hcca            = (uint32_t) _phys_addr(&ohci_data.hcca);
++  OHCI_REG->control_head_ed = (uint32_t)(uintptr_t) _phys_addr(&ohci_data.control[0].ed);
++  OHCI_REG->bulk_head_ed    = (uint32_t)(uintptr_t) _phys_addr(&ohci_data.bulk_head_ed);
++  OHCI_REG->hcca            = (uint32_t)(uintptr_t) _phys_addr(&ohci_data.hcca);
+ 
+   OHCI_REG->interrupt_disable = OHCI_REG->interrupt_enable; // disable all interrupts
+   OHCI_REG->interrupt_status  = OHCI_REG->interrupt_status; // clear current set bits
+@@ -350,11 +350,11 @@ static void gtd_init(ohci_gtd_t *p_td, uint8_t *data_ptr, uint16_t total_bytes)
+   p_td->delay_interrupt = OHCI_INT_ON_COMPLETE_NO;
+   p_td->condition_code = OHCI_CCODE_NOT_ACCESSED;
+ 
+-  uint8_t *cbp = (uint8_t *) _phys_addr(data_ptr);
++  const uint32_t cbp = (uint32_t)(uintptr_t) _phys_addr(data_ptr);
+ 
+   p_td->current_buffer_pointer = cbp;
+   if ( total_bytes ) {
+-    p_td->buffer_end = _phys_addr(data_ptr + total_bytes - 1);
++    p_td->buffer_end = (uint32_t)(uintptr_t) _phys_addr(data_ptr + total_bytes - 1);
+   } else {
+     p_td->buffer_end = cbp;
+   }
+@@ -390,14 +390,14 @@ static ohci_ed_t* ed_find_free(void) {
+ 
+ static void ed_list_insert(ohci_ed_t * p_pre, ohci_ed_t * p_ed) {
+   p_ed->next = p_pre->next;
+-  p_pre->next = (uint32_t) _phys_addr(p_ed);
++  p_pre->next = (uint32_t)(uintptr_t) _phys_addr(p_ed);
+ }
+ 
+ static void ed_list_remove_by_addr(ohci_ed_t * p_head, uint8_t dev_addr) {
+   ohci_ed_t* p_prev = p_head;
+ 
+   while (p_prev->next) {
+-    ohci_ed_t* ed = (ohci_ed_t*)_virt_addr((void*)p_prev->next);
++    ohci_ed_t* ed = (ohci_ed_t*)_virt_addr((void*)(uintptr_t)p_prev->next);
+ 
+     if (ed->w0.dev_addr == dev_addr) {
+       // Prevent Host Controller from processing this ED while we remove it
+@@ -407,11 +407,11 @@ static void ed_list_remove_by_addr(ohci_ed_t * p_head, uint8_t dev_addr) {
+       p_prev->next = ed->next;
+ 
+       // point the removed ED's next pointer to list head to make sure HC can always safely move away from this ED
+-      ed->next = (uint32_t)_phys_addr(p_head);
++      ed->next = (uint32_t)(uintptr_t) _phys_addr(p_head);
+       ed->w0.used = 0;
+       ed->w0.skip = 0;
+     } else {
+-      p_prev = (ohci_ed_t*)_virt_addr((void*)p_prev->next);
++      p_prev = (ohci_ed_t*)_virt_addr((void*)(uintptr_t)p_prev->next);
+     }
+   }
+ }
+@@ -458,8 +458,8 @@ bool hcd_edpt_open(uint8_t rhport, uint8_t dev_addr, tusb_desc_endpoint_t const*
+     // (and a new, empty TD will be allocated for the next-next transfer).
+     ohci_gtd_t* gtd = gtd_find_free();
+     TU_ASSERT(gtd);
+-    p_ed->td_head.address = (uint32_t)_phys_addr(gtd);
+-    p_ed->td_tail = (uint32_t)_phys_addr(gtd);
++    p_ed->td_head.address = (uint32_t)(uintptr_t) _phys_addr(gtd);
++    p_ed->td_tail = (uint32_t)(uintptr_t) _phys_addr(gtd);
+   }
+ 
+   ed_list_insert(p_ed_head[ep_desc->bmAttributes.xfer], p_ed);
+@@ -487,7 +487,7 @@ bool hcd_setup_send(uint8_t rhport, uint8_t dev_addr, uint8_t const setup_packet
+   hcd_dcache_clean(qtd, sizeof(ohci_gtd_t));
+ 
+   //------------- Attach TDs list to Control Endpoint -------------//
+-  ed->td_head.address = (uint32_t) _phys_addr(qtd);
++  ed->td_head.address = (uint32_t)(uintptr_t) _phys_addr(qtd);
+ 
+   OHCI_REG->command_status_bit.control_list_filled = 1;
+ 
+@@ -518,12 +518,12 @@ bool hcd_edpt_xfer(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr, uint8_t *
+     gtd->delay_interrupt = OHCI_INT_ON_COMPLETE_YES;
+     hcd_dcache_clean(gtd, sizeof(ohci_gtd_t));
+ 
+-    ed->td_head.address = (uint32_t)_phys_addr(gtd);
++    ed->td_head.address = (uint32_t)(uintptr_t) _phys_addr(gtd);
+ 
+     OHCI_REG->command_status_bit.control_list_filled = 1;
+   } else {
+     tusb_xfer_type_t xfer_type = ed_get_xfer_type(ed->w0);
+-    ohci_gtd_t* gtd = (ohci_gtd_t*)_virt_addr((void*)ed->td_tail);
++    ohci_gtd_t* gtd = (ohci_gtd_t*)_virt_addr((void*)(uintptr_t)ed->td_tail);
+ 
+     gtd_init(gtd, buffer, buflen);
+     gtd->index = ed-ohci_data.ed_pool;
+@@ -533,10 +533,10 @@ bool hcd_edpt_xfer(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr, uint8_t *
+     ohci_gtd_t* new_gtd = gtd_find_free();
+     TU_ASSERT(new_gtd);
+ 
+-    gtd->next = (uint32_t)_phys_addr(new_gtd);
++    gtd->next = (uint32_t)(uintptr_t) _phys_addr(new_gtd);
+     hcd_dcache_clean(gtd, sizeof(ohci_gtd_t));
+ 
+-    ed->td_tail = (uint32_t)_phys_addr(new_gtd);
++    ed->td_tail = (uint32_t)(uintptr_t) _phys_addr(new_gtd);
+ 
+     if (TUSB_XFER_BULK == xfer_type) {
+       OHCI_REG->command_status_bit.bulk_list_filled = 1;
+@@ -589,17 +589,17 @@ static ohci_td_item_t* list_reverse(ohci_td_item_t* td_head) {
+     const uint32_t next = td_head->next;
+ 
+     // make current's item become reverse's first item
+-    td_head->next = (uint32_t) td_reverse_head;
++    td_head->next = (uint32_t)(uintptr_t) td_reverse_head;
+     td_reverse_head  = _phys_addr(td_head);
+ 
+-    td_head = (ohci_td_item_t*) next; // advance to next item
++    td_head = (ohci_td_item_t*)(uintptr_t) next; // advance to next item
+   }
+ 
+   return _virt_addr(td_reverse_head);
+ }
+ 
+ TU_ATTR_ALWAYS_INLINE static inline bool gtd_is_control(ohci_gtd_t const * const p_qtd) {
+-  return ((uint32_t) p_qtd) < ((uint32_t) ohci_data.gtd_pool); // check ohci_data_t for memory layout
++  return ((uintptr_t) p_qtd) < ((uintptr_t) ohci_data.gtd_pool); // check ohci_data_t for memory layout
+ }
+ 
+ TU_ATTR_ALWAYS_INLINE static inline ohci_ed_t* gtd_get_ed(ohci_gtd_t const* const p_qtd) {
+@@ -636,7 +636,7 @@ static void done_queue_isr(uint8_t hostid) {
+   (void)hostid;
+ 
+   // done head is written in reversed order of completion --> need to reverse the done queue first
+-  ohci_td_item_t* td_head = list_reverse((ohci_td_item_t*)tu_align16(ohci_data.hcca.done_head));
++  ohci_td_item_t* td_head = list_reverse((ohci_td_item_t*)(uintptr_t)tu_align16(ohci_data.hcca.done_head));
+   ohci_data.hcca.done_head = 0;
+ 
+   while (td_head != NULL) {
+@@ -649,13 +649,13 @@ static void done_queue_isr(uint8_t hostid) {
+     if ((qtd->delay_interrupt == OHCI_INT_ON_COMPLETE_YES) || (event != XFER_RESULT_SUCCESS)) {
+       const ohci_ed_t* ed = gtd_get_ed(qtd);
+       const ohci_ed_word0_t ed_w0 = ed->w0;
+-      const uint32_t xferred_bytes = gtd_get_extra_data(qtd)->expected_bytes - gtd_xfer_byte_left((uint32_t)qtd->buffer_end, (uint32_t)qtd->current_buffer_pointer);
++      const uint32_t xferred_bytes = gtd_get_extra_data(qtd)->expected_bytes - gtd_xfer_byte_left(qtd->buffer_end, qtd->current_buffer_pointer);
+       uint8_t dir = (ed_w0.ep_number == 0) ? (qtd->pid == PID_IN) : (ed_w0.pid == PID_IN);
+       const uint8_t ep_addr = tu_edpt_addr(ed_w0.ep_number, dir);
+       hcd_event_xfer_complete(ed_w0.dev_addr, ep_addr, xferred_bytes, event, true);
+     }
+ 
+-    td_head = (ohci_td_item_t*)_virt_addr((void*)td_head->next);
++    td_head = (ohci_td_item_t*)_virt_addr((void*)(uintptr_t)td_head->next);
+   }
+ }
+ 
+diff --git a/ohci.h b/ohci.h
+index d9ebe1d..4ea35ce 100644
+--- a/ohci.h
++++ b/ohci.h
+@@ -104,13 +104,13 @@ typedef struct TU_ATTR_ALIGNED(GTD_ALIGN_SIZE) {
+   volatile uint32_t condition_code : 4;
+ 
+   // Word 1
+-  uint8_t* volatile current_buffer_pointer;
++  volatile uint32_t current_buffer_pointer; // physical address
+ 
+   // Word 2 : next TD
+   volatile uint32_t next;
+ 
+   // Word 3
+-  uint8_t* buffer_end;
++  uint32_t buffer_end; // physical address
+ } ohci_gtd_t;
+ TU_VERIFY_STATIC(sizeof(ohci_gtd_t) == GTD_ALIGN_SIZE, "size is not correct" );
+ 
+-- 
+2.53.0
+
