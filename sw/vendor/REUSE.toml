@@ -1,0 +1,14 @@
+# Licenses and Copyright for Vendored Projects
+
+version = 1
+
+[[annotations]]
+path = ["tinyusb/**"]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = ["2012-2026 hathach (tinyusb.org)."]
+
+# Patches to vendored code, under the vendored project's license so they can go upstream.
+[[annotations]]
+path = ["patches/tinyusb/**"]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = ["lowRISC and contributors (COSMIC project)."]
