@@ -76,6 +76,7 @@ This is the current memory map for Mocha, where the base and top addresses are i
 | 0x20010000   | 0x2001ffff  | 64.0 kiB   | MAILBOX       |<!-- z1bwrt_x -->
 | 0x20020000   | 0x2002ffff  | 64.0 kiB   | DV_SW_IFC     |<!-- u122px_x -->
 | 0x30000000   | 0x3000ffff  | 64.0 kiB   | ETHERNET      |<!-- 2z3zns_x -->
+| 0x30010000   | 0x3001ffff  | 64.0 kiB   | USB_OHCI      |
 | 0x40000000   | 0x4000ffff  | 64.0 kiB   | GPIO          |<!-- l5wm3d_x -->
 | 0x40020000   | 0x4002ffff  | 64.0 kiB   | CLKMGR        |<!-- zuyj1v_x -->
 | 0x40030000   | 0x4003ffff  | 64.0 kiB   | RSTMGR        |<!-- n2dywn_x -->
@@ -91,7 +92,7 @@ This is the current memory map for Mocha, where the base and top addresses are i
 | 0x80000000   | 0xbf7fffff  | 1016.0 MiB | DRAM          |<!-- 04smz7_x -->
 <!-- END generated memory map -->
 
-The main crossbar decodes only the first 4 kiB of DEBUG_MODULE, the first 256 bytes of DV_SW_IFC and the first 32 kiB of ETHERNET.<!-- l54ys8_x -->
+The crossbars decode only the first 4 kiB of DEBUG_MODULE, the first 256 bytes of DV_SW_IFC, the first 32 kiB of ETHERNET and the first 4 kiB of USB_OHCI.<!-- l54ys8_x -->
 It answers an access to the rest of these ranges with a decode error (DECERR).<!-- 3hvmn2_x -->
 
 ## Top-level interface
