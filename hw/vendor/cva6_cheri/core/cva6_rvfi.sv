@@ -30,7 +30,7 @@ module cva6_rvfi
     input rvfi_probes_t rvfi_probes_i,
     output rvfi_instr_t [CVA6Cfg.NrCommitPorts-1:0] rvfi_instr_o,
     output rvfi_to_iti_t rvfi_to_iti_o,
-    output rvfi_csr_t rvfi_csr_o
+    output rvfi_csr_t [CVA6Cfg.NrCommitPorts-1:0] rvfi_csr_o
 );
 
   localparam logic [CVA6Cfg.XLEN-1:0] IsaCode =
@@ -246,8 +246,6 @@ module cva6_rvfi
 
   logic [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.REGLEN-1:0] rs1;
   logic [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.REGLEN-1:0] rs2;
-
-  logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.XLEN-1:0] rvfi_intr;
 
   logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.VLEN-1:0] commit_instr_pc;
   logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.VLEN-1:0] commit_instr_next_pc;
@@ -485,110 +483,135 @@ module cva6_rvfi
   // PACK
   //----------------------------------------------------------------------------------------------------------
 
-  always_ff @(posedge clk_i) begin
+  rvfi_instr_t [CVA6Cfg.NrCommitPorts-1:0] rvfi_instr_q, rvfi_instr_d;
+  rvfi_to_iti_t rvfi_to_iti_q, rvfi_to_iti_d;
+  logic [CVA6Cfg.XLEN-1:0] rvfi_intr_q, rvfi_intr_d;
+  logic [63:0] rvfi_order_q, rvfi_order_d;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+        rvfi_instr_q[i] <= '0;
+      end
+      rvfi_to_iti_q <= '0;
+      rvfi_intr_q   <= '0;
+      rvfi_order_q  <= '0;
+    end else begin
+      for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+        rvfi_instr_q[i] <= rvfi_instr_d[i];
+      end
+      rvfi_to_iti_q <= rvfi_to_iti_d;
+      rvfi_intr_q   <= rvfi_intr_d;
+      rvfi_order_q  <= rvfi_order_d;
+    end
+  end
+
+  always_comb begin
+    rvfi_to_iti_d = rvfi_to_iti_q;
+    rvfi_intr_d   = rvfi_intr_q;
+    rvfi_order_d  = rvfi_order_q;
     for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
-      automatic logic [31:0] commit_instr = mem_q[commit_pointer[i]].instr;
-      automatic
-      logic
-      exception = (i == 0) && commit_instr_valid[i] && ex_commit_valid && !commit_drop[i];
-      automatic logic [4:0] rd_addr = commit_instr_rd[i][4:0];
-      automatic
-      logic [4:0]
-      rs2_addr = (is_amo_sc(
-          commit_instr_op[i]
-      ) && wdata[i] == 1) ? '0 : commit_instr_rs2[i][4:0];
-      automatic
-      logic
-      valid = (commit_ack[i] && !ex_commit_valid && !commit_drop[i]) ||
-        (exception && (ex_commit_cause == riscv::ENV_CALL_MMODE ||
-                  ex_commit_cause == riscv::ENV_CALL_SMODE ||
-                  ex_commit_cause == riscv::ENV_CALL_UMODE ||
-                  ex_commit_cause == cva6_cheri_pkg::CAP_INSTR_ACCESS_FAULT ||
-                  ex_commit_cause == cva6_cheri_pkg::CAP_LOAD_ACCESS_FAULT ||
-                  ex_commit_cause == cva6_cheri_pkg::CAP_STORE_AMO_ACCESS_FAULT ||
-                  ex_commit_cause == cva6_cheri_pkg::CAP_LOAD_CAPABILITY_FAULT ||
-                  ex_commit_cause == cva6_cheri_pkg::CAP_STORE_AMO_PAGE_FAULT));
+      automatic logic [31:0] commit_instr;
+      automatic logic exception;
+      automatic logic [4:0] rd_addr;
+      automatic logic [4:0] rs2_addr;
+      automatic logic valid;
       automatic logic rd_is_fpr;
+      automatic logic nop_write;
+
+      commit_instr = mem_q[commit_pointer[i]].instr;
+      exception = (i == 0) && commit_instr_valid[i] && ex_commit_valid && !commit_drop[i];
+      rd_addr = commit_instr_rd[i][4:0];
+      rs2_addr = (is_amo_sc(commit_instr_op[i]) && wdata[i] == 1) ? '0 : commit_instr_rs2[i][4:0];
+      valid = (commit_ack[i] && !ex_commit_valid && !commit_drop[i]) || (exception && !ex_commit_cause[CVA6Cfg.XLEN-1]);
       rd_is_fpr = CVA6Cfg.FpPresent && is_rd_fpr(commit_instr_op[i]);
-      rvfi_instr_o[i].valid <= valid;
-      rvfi_instr_o[i].insn  <= commit_instr;
+      nop_write = is_amo_sc(commit_instr_op[i]) && wdata[i] == 1 ||
+          commit_instr_op[i] inside {CBO_CLEAN, CBO_FLUSH, CBO_INVAL};
+
+      rvfi_instr_d[i] = rvfi_instr_q[i];
+
+      rvfi_instr_d[i].valid = valid;
+      rvfi_instr_d[i].order = rvfi_order_q + 64'(i);
+      if (valid) rvfi_order_d = rvfi_instr_d[i].order + 64'd1;
+      rvfi_instr_d[i].insn = commit_instr;
       // when synchronous trap, the instruction is not executed
-      rvfi_instr_o[i].trap  <= exception && !ex_commit_cause[31];
+      rvfi_instr_d[i].trap = exception && !ex_commit_cause[31];
 
-      if (exception && ex_commit_cause[31]) begin
-        rvfi_intr[i] <= 'b101;
+      // Intr is set on the first instruction on the trap handler.
+      // Set it based on whether the previous instruction trapped.
+      rvfi_instr_d[i].intr = valid ? rvfi_intr_d : '0;
+
+      if (exception && ex_commit_cause[CVA6Cfg.XLEN-1]) begin
+        rvfi_intr_d = 'b101;
       end else if (exception) begin
-        rvfi_intr[i] <= 'b11;
-      end
-      if (valid) begin
-        rvfi_intr[i] <= 0;
+        rvfi_intr_d = 'b11;
+      end else if (valid) begin
+        rvfi_intr_d = 0;
       end
 
-      rvfi_instr_o[i].intr <= rvfi_intr[i];
-
-      rvfi_instr_o[i].cause <= ex_commit_cause;
-      rvfi_instr_o[i].mode <= (CVA6Cfg.DebugEn && debug_mode) ? 2'b10 : priv_lvl;
-      rvfi_instr_o[i].ixl <= CVA6Cfg.XLEN == 64 ? 2 : 1;
-      rvfi_instr_o[i].rs1_addr <= (is_amo_sc(
-          commit_instr_op[i]
-      ) && wdata[i] == 1) ? '0 : commit_instr_rs1[i];
-      rvfi_instr_o[i].rs2_addr <= rs2_addr;
-      rvfi_instr_o[i].rd_addr <= (CVA6Cfg.RVFI_DII && rd_is_fpr) ? '0 : rd_addr;
-      rvfi_instr_o[i].rd_wdata <= rd_is_fpr ?
+      rvfi_instr_d[i].cause = ex_commit_cause;
+      rvfi_instr_d[i].mode = (CVA6Cfg.DebugEn && debug_mode) ? 2'b10 : priv_lvl;
+      rvfi_instr_d[i].ixl = CVA6Cfg.XLEN == 64 ? 2 : 1;
+      rvfi_instr_d[i].rs1_addr = (is_amo_sc(commit_instr_op[i]) && wdata[i] == 1) ? '0 :
+          commit_instr_rs1[i];
+      rvfi_instr_d[i].rs2_addr = rs2_addr;
+      rvfi_instr_d[i].rd_addr = (CVA6Cfg.RVFI_DII && rd_is_fpr) ? '0 : rd_addr;
+      rvfi_instr_d[i].rd_wdata = rd_is_fpr ?
         (CVA6Cfg.RVFI_DII ? '0 : commit_instr_result[i]) :
         ((rd_addr == 0) ? '0 : wdata[i]);
-      rvfi_instr_o[i].pc_rdata <= commit_instr_pc[i];
+      rvfi_instr_d[i].pc_rdata = commit_instr_pc[i];
       if (commit_instr == 32'h30200073 && !exception) begin
-        rvfi_instr_o[i].pc_wdata <= csr.mepc_q[63:0];
+        rvfi_instr_d[i].pc_wdata = csr.mepc_q[63:0];
       end else if (commit_instr == 32'h10200073 && !exception) begin
-        rvfi_instr_o[i].pc_wdata <= csr.sepc_q[63:0];
+        rvfi_instr_d[i].pc_wdata = csr.sepc_q[63:0];
       end else begin
-        rvfi_instr_o[i].pc_wdata <= (exception) ? {csr.mtvec_q[63:2], 2'b00} : (commit_instr_fu[i] == CTRL_FLOW) ? commit_instr_next_pc[i] : commit_instr_pc[i] + (commit_instr[1:0] == 2'b11 ? 4 : 2);
+        rvfi_instr_d[i].pc_wdata = (exception) ? {csr.mtvec_q[63:2], 2'b00} : (commit_instr_fu[i] == CTRL_FLOW) ? commit_instr_next_pc[i] : commit_instr_pc[i] + (commit_instr[1:0] == 2'b11 ? 4 : 2);
       end
-      rvfi_instr_o[i].mem_addr <= mem_q[commit_pointer[i]].lsu_addr;
+      rvfi_instr_d[i].mem_addr = mem_q[commit_pointer[i]].lsu_addr;
       // So far, only write paddr is reported. TODO: read paddr
-      rvfi_instr_o[i].mem_paddr <= mem_paddr;
-      rvfi_instr_o[i].mem_wmask <= (is_amo_sc(
-          commit_instr_op[i]
-      ) && wdata[i] == 1) ? '0 :
-          mem_q[commit_pointer[i]].lsu_wmask >> mem_q[commit_pointer[i]].lsu_addr[$clog2(
-          CVA6Cfg.CLEN/8
-      )-1:0];
+      rvfi_instr_d[i].mem_paddr = mem_paddr;
+      rvfi_instr_d[i].mem_wmask = nop_write ? '0 :
+          mem_q[commit_pointer[i]].lsu_wmask >>
+          mem_q[commit_pointer[i]].lsu_addr[$clog2(CVA6Cfg.CLEN/8)-1:0];
 
       // For AMO operations, compute the actual write value
       // Note: AMO operations write a computed value to memory, not the original register value
       if (is_amo(commit_instr_op[i])) begin
-        rvfi_instr_o[i].mem_wdata <= compute_amo_wdata(
-            commit_instr_op[i],  // AMO operation type
-            wdata[i],  // Old memory value (the value returned to rd)
-            mem_q[commit_pointer[i]].rs2_rdata  // Register operand (rs2)
+        rvfi_instr_d[i].mem_wdata = compute_amo_wdata(
+          commit_instr_op[i],  // AMO operation type
+          wdata[i],  // Old memory value (the value returned to rd)
+          mem_q[commit_pointer[i]].rs2_rdata  // Register operand (rs2)
         );
       end else begin
-        rvfi_instr_o[i].mem_wdata <= mem_q[commit_pointer[i]].lsu_wdata;
-        rvfi_instr_o[i].mem_wdata <= (is_amo_sc(
-            commit_instr_op[i]
-        ) && wdata[i] == 1) ? '0 : mem_q[commit_pointer[i]].lsu_wdata;
+        rvfi_instr_d[i].mem_wdata = mem_q[commit_pointer[i]].lsu_wdata;
+        rvfi_instr_d[i].mem_wdata = (is_amo_sc(commit_instr_op[i]) && wdata[i] == 1) ? '0 :
+            mem_q[commit_pointer[i]].lsu_wdata;
       end
 
-      rvfi_instr_o[i].mem_rmask <= mem_q[commit_pointer[i]].lsu_rmask >>
-          mem_q[commit_pointer[i]].lsu_addr[$clog2(
-          CVA6Cfg.CLEN/8
-      )-1:0];
-      rvfi_instr_o[i].mem_rdata <= commit_instr_result[i];
-      rvfi_instr_o[i].rs1_rdata <= mem_q[commit_pointer[i]].rs1_rdata;
-      rvfi_instr_o[i].rs2_rdata <= (rs2_addr == 0) ? '0 : mem_q[commit_pointer[i]].rs2_rdata;
-      rvfi_to_iti_o.branch_valid[i] <= mem_q[commit_pointer[i]].branch_valid;
-      rvfi_to_iti_o.is_taken[i] <= mem_q[commit_pointer[i]].is_taken;
-      rvfi_to_iti_o.is_compressed[i] <= mem_q[commit_pointer[i]].is_compressed;
-      rvfi_to_iti_o.valid[i] <= valid_iti[i];
-      rvfi_to_iti_o.pc[i] <= pc_iti[i];
-      rvfi_to_iti_o.op[i] <= op_iti[i];
+      rvfi_instr_d[i].mem_rmask = mem_q[commit_pointer[i]].lsu_rmask >>
+          mem_q[commit_pointer[i]].lsu_addr[$clog2(CVA6Cfg.CLEN/8)-1:0];
+      rvfi_instr_d[i].mem_rdata = commit_instr_result[i];
+      rvfi_instr_d[i].rs1_rdata = mem_q[commit_pointer[i]].rs1_rdata;
+      rvfi_instr_d[i].rs2_rdata = (rs2_addr == 0) ? '0 : mem_q[commit_pointer[i]].rs2_rdata;
+      rvfi_to_iti_d.branch_valid[i] = mem_q[commit_pointer[i]].branch_valid;
+      rvfi_to_iti_d.is_taken[i] = mem_q[commit_pointer[i]].is_taken;
+      rvfi_to_iti_d.is_compressed[i] = mem_q[commit_pointer[i]].is_compressed;
+      rvfi_to_iti_d.valid[i] = valid_iti[i];
+      rvfi_to_iti_d.pc[i] = pc_iti[i];
+      rvfi_to_iti_d.op[i] = op_iti[i];
     end
-    rvfi_to_iti_o.ex_valid <= ex_commit_valid;
-    rvfi_to_iti_o.cycles <= time_iti;
-    rvfi_to_iti_o.cause <= ex_commit_cause;
-    rvfi_to_iti_o.tval <= tval_iti;
-    rvfi_to_iti_o.priv_lvl <= priv_lvl;
+    rvfi_to_iti_d.ex_valid = ex_commit_valid;
+    rvfi_to_iti_d.cycles = time_iti;
+    rvfi_to_iti_d.cause = ex_commit_cause;
+    rvfi_to_iti_d.tval = tval_iti;
+    rvfi_to_iti_d.priv_lvl = priv_lvl;
+  end
+
+  always_comb begin
+    for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+      rvfi_instr_o[i] = rvfi_instr_q[i];
+    end
+    rvfi_to_iti_o = rvfi_to_iti_q;
   end
 
 
@@ -598,23 +621,106 @@ module cva6_rvfi
   // Changing verible formating to fix vivado synthesis errors and warnings
   // verilog_format: off
   `define CONNECT_RVFI_FULL(CSR_ENABLE_COND, CSR_NAME, CSR_SOURCE_NAME) \
-  always_ff @(posedge clk_i) begin \
-      if (CSR_ENABLE_COND) begin \
-          rvfi_csr_o.``CSR_NAME``.rdata <= {{CVA6Cfg.XLEN - $bits(CSR_SOURCE_NAME)}, CSR_SOURCE_NAME}; \
+  for (genvar _i = 0; _i < CVA6Cfg.NrCommitPorts; _i++) begin : gen_rvfi_``CSR_NAME \
+      always_ff @(posedge clk_i) begin \
+          if (CSR_ENABLE_COND) begin \
+              rvfi_csr_o[_i].``CSR_NAME``.rdata <= {{(CVA6Cfg.XLEN - $bits(CSR_SOURCE_NAME)){1'b0}}, CSR_SOURCE_NAME}; \
+          end \
       end \
-  end \
-  assign rvfi_csr_o.``CSR_NAME``.wdata = CSR_ENABLE_COND ? { {{CVA6Cfg.XLEN-$bits(CSR_SOURCE_NAME)}, CSR_SOURCE_NAME} } : 0; \
-  assign rvfi_csr_o.``CSR_NAME``.rmask = CSR_ENABLE_COND ? 1 : 0; \
-  assign rvfi_csr_o.``CSR_NAME``.wmask = (rvfi_csr_o.``CSR_NAME``.rdata != {{CVA6Cfg.XLEN - $bits(CSR_SOURCE_NAME)}, CSR_SOURCE_NAME}) && CSR_ENABLE_COND;
+      assign rvfi_csr_o[_i].``CSR_NAME``.wdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - $bits(CSR_SOURCE_NAME)){1'b0}}, CSR_SOURCE_NAME} : 0; \
+      assign rvfi_csr_o[_i].``CSR_NAME``.rmask = CSR_ENABLE_COND ? 1 : 0; \
+      assign rvfi_csr_o[_i].``CSR_NAME``.wmask = (CSR_ENABLE_COND && (_i == 0)) ? (rvfi_csr_o[_i].``CSR_NAME``.rdata != { {(CVA6Cfg.XLEN - $bits(CSR_SOURCE_NAME)){1'b0}}, CSR_SOURCE_NAME}) : 0; \
+  end
 
   `define CONNECT_RVFI_SAME(CSR_ENABLE_COND, CSR_NAME) \
           `CONNECT_RVFI_FULL(CSR_ENABLE_COND, CSR_NAME, csr.``CSR_NAME``_q)
 
-  if ($bits(rvfi_csr_o) != 1) begin
-    `CONNECT_RVFI_FULL(CVA6Cfg.FpPresent, fflags, csr.fcsr_q.fflags)
-    `CONNECT_RVFI_FULL(CVA6Cfg.FpPresent, frm, csr.fcsr_q.frm)
-    `CONNECT_RVFI_FULL(CVA6Cfg.FpPresent, fcsr, {csr.fcsr_q.frm, csr.fcsr_q.fflags})
+  logic csr_op_commit_valid;
+  logic [CVA6Cfg.NrCommitPorts-1:0] fpu_commit_valid;
 
+  always_comb begin
+      csr_op_commit_valid = instr.commit_instr_valid[0] && instr.commit_ack[0] && !instr.commit_drop[0] && (instr.commit_instr_fu[0] == CSR);
+      for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+          fpu_commit_valid[i] = instr.commit_instr_valid[i] && instr.commit_ack[i] && !instr.commit_drop[i] && (instr.commit_instr_fu[i] inside {FPU, FPU_VEC});
+      end
+  end
+
+  logic [CVA6Cfg.NrCommitPorts-1:0][4:0] fpu_ex_cause_q;
+  logic is_csr_op_q;
+
+  always_ff @(posedge clk_i) begin
+      if (!rst_ni) begin
+          fpu_ex_cause_q <= '0;
+          is_csr_op_q <= 1'b0;
+      end else begin
+          for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+              // Only capture cause if the instruction is actually committed in this cycle, else push 0
+              fpu_ex_cause_q[i] <= fpu_commit_valid[i] ? instr.commit_instr_ex_cause[i][4:0] : '0;
+          end
+          is_csr_op_q <= csr_op_commit_valid;
+      end
+  end
+
+  // un-merge fflags
+  logic [4:0] base_fflags_rdata_q;
+  logic [2:0] frm_q;
+
+  always_ff @(posedge clk_i) begin
+      if (!rst_ni) begin
+          base_fflags_rdata_q <= '0;
+          frm_q <= '0;
+      end else begin
+          base_fflags_rdata_q <= csr.fcsr_q.fflags;
+          frm_q <= csr.fcsr_q.frm;
+      end
+  end
+
+  logic [4:0] fflags_wdata [CVA6Cfg.NrCommitPorts];
+  logic [CVA6Cfg.NrCommitPorts-1:0] fflags_wmask;
+  logic [4:0] fflags_rdata [CVA6Cfg.NrCommitPorts];
+
+  always_comb begin
+      if (is_csr_op_q) begin
+          fflags_wdata[0] = csr.fcsr_q.fflags;
+          fflags_wmask[0] = (base_fflags_rdata_q != csr.fcsr_q.fflags);
+          for (int i = 1; i < CVA6Cfg.NrCommitPorts; i++) begin
+              fflags_wdata[i] = csr.fcsr_q.fflags;
+              fflags_wmask[i] = 1'b0;
+          end
+      end else begin
+          fflags_wdata[0] = base_fflags_rdata_q | fpu_ex_cause_q[0];
+          fflags_wmask[0] = (fpu_ex_cause_q[0] != 0);
+          for (int i = 1; i < CVA6Cfg.NrCommitPorts; i++) begin
+              fflags_wdata[i] = fflags_wdata[i-1] | fpu_ex_cause_q[i];
+              fflags_wmask[i] = (fpu_ex_cause_q[i] != 0);
+          end
+      end
+      fflags_rdata[0] = base_fflags_rdata_q;
+      for (int i = 1; i < CVA6Cfg.NrCommitPorts; i++) begin
+          fflags_rdata[i] = fflags_wdata[i-1];
+      end
+  end
+
+  `define CONNECT_RVFI_FPU(CSR_ENABLE_COND) \
+  for (genvar _i = 0; _i < CVA6Cfg.NrCommitPorts; _i++) begin : gen_rvfi_fpu \
+    assign rvfi_csr_o[_i].fflags.rdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - $bits(fflags_rdata[_i])){1'b0}}, fflags_rdata[_i] } : '0; \
+    assign rvfi_csr_o[_i].fflags.wdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - $bits(fflags_wdata[_i])){1'b0}}, fflags_wdata[_i] } : '0; \
+    assign rvfi_csr_o[_i].fflags.rmask = CSR_ENABLE_COND ? 1 : 0; \
+    assign rvfi_csr_o[_i].fflags.wmask = (CSR_ENABLE_COND && fflags_wmask[_i]) ? 1 : 0; \
+    \
+    assign rvfi_csr_o[_i].frm.rdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - $bits(frm_q)){1'b0}}, frm_q } : '0; \
+    assign rvfi_csr_o[_i].frm.wdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - $bits(csr.fcsr_q.frm)){1'b0}}, csr.fcsr_q.frm } : '0; \
+    assign rvfi_csr_o[_i].frm.rmask = CSR_ENABLE_COND ? 1 : 0; \
+    assign rvfi_csr_o[_i].frm.wmask = (CSR_ENABLE_COND && (_i == 0) && (frm_q != csr.fcsr_q.frm)) ? 1 : 0; \
+    \
+    assign rvfi_csr_o[_i].fcsr.rdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - ($bits(frm_q) + $bits(fflags_rdata[_i]))){1'b0}}, frm_q, fflags_rdata[_i] } : '0; \
+    assign rvfi_csr_o[_i].fcsr.wdata = CSR_ENABLE_COND ? { {(CVA6Cfg.XLEN - ($bits(csr.fcsr_q.frm) + $bits(fflags_wdata[_i]))){1'b0}}, csr.fcsr_q.frm, fflags_wdata[_i] } : '0; \
+    assign rvfi_csr_o[_i].fcsr.rmask = CSR_ENABLE_COND ? 1 : 0; \
+    assign rvfi_csr_o[_i].fcsr.wmask = (CSR_ENABLE_COND && (fflags_wmask[_i] || ((_i == 0) && (frm_q != csr.fcsr_q.frm)))) ? 1 : 0; \
+  end
+
+  if ($bits(rvfi_csr_o[0]) != 1) begin
+    `CONNECT_RVFI_FPU(CVA6Cfg.FpPresent)
     `CONNECT_RVFI_FULL(CVA6Cfg.FpPresent, ftran, csr.fcsr_q.fprec)
     `CONNECT_RVFI_SAME(CVA6Cfg.FpPresent, dcsr)
 
@@ -661,7 +767,7 @@ module cva6_rvfi
     `CONNECT_RVFI_SAME(1'b1, mtval)
     `CONNECT_RVFI_SAME(1'b1, mip)
 
-    `CONNECT_RVFI_FULL(1'b1, menvcfg, csr.fiom_q)
+    `CONNECT_RVFI_FULL(1'b1, menvcfg, csr.menvcfg_q)
 
     `CONNECT_RVFI_FULL(CVA6Cfg.XLEN == 32, menvcfgh, 32'h0)
 
@@ -695,9 +801,15 @@ module cva6_rvfi
     `CONNECT_RVFI_FULL(CVA6Cfg.XLEN == 32, pmpcfg3, csr.pmpcfg_q[15:12])
 
     bit [CVA6Cfg.XLEN-1:0] pmpaddr_q;
-    genvar i;
-    for (i = 0; i < 16; i++) begin
-      `CONNECT_RVFI_FULL(1'b1, pmpaddr[i], {csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]})
+    for (genvar i = 0; i < 16; i++) begin : gen_rvfi_pmpaddr
+      for (genvar _i = 0; _i < CVA6Cfg.NrCommitPorts; _i++) begin : gen_rvfi_pmpaddr_lane
+        always_ff @(posedge clk_i) begin
+          rvfi_csr_o[_i].pmpaddr[i].rdata <= {{(CVA6Cfg.XLEN - $bits({csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]})){1'b0}}, {csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]}};
+        end
+        assign rvfi_csr_o[_i].pmpaddr[i].wdata = {{(CVA6Cfg.XLEN - $bits({csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]})){1'b0}}, {csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]}};
+        assign rvfi_csr_o[_i].pmpaddr[i].rmask = 1;
+        assign rvfi_csr_o[_i].pmpaddr[i].wmask = (_i == 0) ? (rvfi_csr_o[_i].pmpaddr[i].rdata != {{(CVA6Cfg.XLEN - $bits({csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]})){1'b0}}, {csr.pmpaddr_q[i][CVA6Cfg.PLEN-3:1], pmpcfg_q[i].addr_mode[1]}}) : 0;
+      end
     end
   end
   // verilog_format: on

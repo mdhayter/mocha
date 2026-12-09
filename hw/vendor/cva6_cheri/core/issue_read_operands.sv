@@ -740,12 +740,10 @@ module issue_read_operands
           forward_rs2[0] = 1'b0;
           stall_rs2[0]   = 1'b0;
         end
-        //TODO if we ever need CvxifEn
-        //if (OPERANDS_PER_INSTR == 3 && ~x_issue_resp_i.register_read[2]) begin
-        //  forward_rs3[0] = 1'b0;
-        //  stall_rs3[0]   = 1'b0;
-        //end
-        $error("CvxifEn not supported.");
+        if (OPERANDS_PER_INSTR == 3 && ~x_issue_resp_i.register_read[OPERANDS_PER_INSTR-1]) begin
+          forward_rs3[0] = 1'b0;
+          stall_rs3[0]   = 1'b0;
+        end
       end
       stall_raw[0] = x_transaction_rejected ? 1'b0 : stall_rs1[0] || stall_rs2[0] || stall_rs3[0];
     end
@@ -851,12 +849,13 @@ module issue_read_operands
             {{CVA6Cfg.XLEN - CVA6Cfg.FLen{1'b0}}, operand_c_regfile[i]} :
             reg_to_x(issue_instr_i[i].result);
       end
-      fu_data_n[i].trans_id  = issue_instr_i[i].trans_id;
-      fu_data_n[i].fu        = issue_instr_i[i].fu;
+      fu_data_n[i].trans_id = issue_instr_i[i].trans_id;
+      fu_data_n[i].fu = issue_instr_i[i].fu;
       fu_data_n[i].operation = issue_instr_i[i].op;
-      fu_data_n[i].rs1       = CVA6Cfg.CheriPresent ? issue_instr_i[i].rs1 : '0;
-      fu_data_n[i].rs2       = CVA6Cfg.CheriPresent ? issue_instr_i[i].rs2 : '0;
-      fu_data_n[i].use_ddc   = CVA6Cfg.CheriPresent ? issue_instr_i[i].use_ddc : '0;
+      fu_data_n[i].rs1 = CVA6Cfg.CheriPresent ? issue_instr_i[i].rs1 : '0;
+      fu_data_n[i].rs2 = CVA6Cfg.CheriPresent ? issue_instr_i[i].rs2 : '0;
+      fu_data_n[i].use_ddc = CVA6Cfg.CheriPresent ? issue_instr_i[i].use_ddc : '0;
+      fu_data_n[i].is_overruled_cbo_inval = CVA6Cfg.CheriPresent ? issue_instr_i[i].is_overruled_cbo_inval : '0;
 
       if (CVA6Cfg.ZKN) begin
         fu_data_n[i].orig_instr_aes_bits = {orig_instr_i[i][31:30], orig_instr_i[i][23:20]};

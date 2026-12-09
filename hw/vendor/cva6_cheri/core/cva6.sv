@@ -37,6 +37,7 @@ module cva6
     // this is the struct which we will inject into the pipeline to guide the various
     // units towards the correct branch decision and resolve
     localparam type branchpredict_sbe_t = struct packed {
+      logic                    valid;            // valid control flow prediction
       cf_t                     cf;               // type of control flow prediction
       logic [CVA6Cfg.VLEN-1:0] predict_address;  // target address at which to jump, or not
     },
@@ -129,6 +130,7 @@ module cva6
       logic is_double_rd_macro_instr;  // is double move decoded 32bit instruction of macro definition
       logic vfp;  // is this a vector floating-point instruction?
       logic is_zcmt;  //is a zcmt instruction
+      logic is_overruled_cbo_inval;  // is an inval decoded as a flush, but still needs inval CHERI checks
     },
     localparam type writeback_t = struct packed {
       logic valid;  // wb data is valid
@@ -176,6 +178,7 @@ module cva6
       logic [(CVA6Cfg.CLEN/8)-1:0]      be;
       fu_t                              fu;
       fu_op                             operation;
+      logic                             is_overruled_cbo_inval;
       logic [CVA6Cfg.TRANS_ID_BITS-1:0] trans_id;
       logic                             is_speculative_load;
       logic                             is_speculative_load_miss;
@@ -201,6 +204,7 @@ module cva6
       logic [CVA6Cfg.TRANS_ID_BITS-1:0] trans_id;
       logic                             use_ddc;
       logic [5:0]                       orig_instr_aes_bits;
+      logic                             is_overruled_cbo_inval;
     },
 
     localparam type icache_req_t = struct packed {
@@ -632,6 +636,7 @@ module cva6
   logic icache_en_csr;
   logic acc_cons_en_csr;
   logic debug_mode;
+  logic stop_count_debug;
   logic single_step_csr_commit;
   logic halt_for_single_step;
   logic commit_single_step;
@@ -1316,6 +1321,7 @@ module cva6
       .hu_o                    (hu),
       .ddc_o                   (ddc),
       .debug_mode_o            (debug_mode),
+      .stop_count_debug_o      (stop_count_debug),
       .single_step_o           (single_step_csr_commit),
       .halt_for_single_step_o  (halt_for_single_step),
       .commit_single_step_i    (commit_single_step),
@@ -1360,15 +1366,15 @@ module cva6
         .dcache_req_o_t(dcache_req_o_t),
         .NumPorts(NumPorts)
     ) perf_counters_i (
-        .clk_i         (clk_i),
-        .rst_ni        (rst_ni),
-        .debug_mode_i  (debug_mode),
-        .addr_i        (addr_csr_perf),
-        .we_i          (we_csr_perf),
-        .data_i        (data_csr_perf),
-        .data_o        (data_perf_csr),
-        .commit_instr_i(commit_instr_id_commit),
-        .commit_ack_i  (commit_ack),
+        .clk_i             (clk_i),
+        .rst_ni            (rst_ni),
+        .stop_count_debug_i(stop_count_debug),
+        .addr_i            (addr_csr_perf),
+        .we_i              (we_csr_perf),
+        .data_i            (data_csr_perf),
+        .data_o            (data_perf_csr),
+        .commit_instr_i    (commit_instr_id_commit),
+        .commit_ack_i      (commit_ack),
 
         .l1_icache_miss_i   (icache_miss_cache_perf),
         .l1_dcache_miss_i   (dcache_miss_cache_perf),
@@ -1771,7 +1777,9 @@ module cva6
   // Parameter Check
   // -------------------
   // pragma translate_off
+`ifndef SYNTHESIS
   initial config_pkg::check_cfg(CVA6Cfg);
+`endif
   // pragma translate_on
 
   // -------------------
@@ -1779,6 +1787,7 @@ module cva6
   // -------------------
 
   //pragma translate_off
+`ifndef SYNTHESIS
 `ifdef PITON_ARIANE
   localparam PC_QUEUE_DEPTH = 16;
 
@@ -1931,6 +1940,7 @@ module cva6
     $fclose(f);
   end
 `endif  // VERILATOR
+`endif  // SYNTHESIS
   //pragma translate_on
 
 
@@ -2027,10 +2037,12 @@ module cva6
   `ASSERT_KNOWN(CVA6CVXIFReqKnown_result_ready, cvxif_req_o.result_ready)
 
   //pragma translate_off
+`ifndef SYNTHESIS
   initial begin
     assert (!(CVA6Cfg.SuperscalarEn && CVA6Cfg.EnableAccelerator))
     else $fatal(1, "Accelerator is not supported by superscalar pipeline");
   end
+`endif
   //pragma translate_on
 
 endmodule  // ariane

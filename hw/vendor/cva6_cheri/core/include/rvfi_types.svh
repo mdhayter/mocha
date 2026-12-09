@@ -116,6 +116,7 @@
   logic [Cfg.NrCommitPorts-1:0][Cfg.XLEN-1:0] commit_instr_result; \
   logic [Cfg.NrCommitPorts-1:0] commit_instr_valid; \
   logic [Cfg.NrCommitPorts-1:0] commit_drop; \
+  logic [Cfg.NrCommitPorts-1:0][4:0] commit_instr_ex_cause; \
   logic [Cfg.XLEN-1:0] ex_commit_cause; \
   logic ex_commit_valid; \
   riscv::priv_lvl_t priv_lvl; \
@@ -159,7 +160,7 @@
   logic [Cfg.XLEN-1:0] mepc_q; \
   logic [Cfg.XLEN-1:0] mcause_q; \
   logic [Cfg.XLEN-1:0] mtval_q; \
-  logic fiom_q; \
+  logic [Cfg.XLEN-1:0] menvcfg_q; \
   logic [ariane_pkg::MHPMCounterNum+3-1:0] mcountinhibit_q; \
   logic [63:0] cycle_q; \
   logic [63:0] instret_q; \

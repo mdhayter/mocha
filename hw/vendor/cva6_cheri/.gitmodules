@@ -33,7 +33,7 @@
 	url = https://github.com/openhwgroup/core-v-verif
 [submodule "core/cvfpu"]
 	path = core/cvfpu
-	url = https://github.com/openhwgroup/cvfpu.git
+	url = https://github.com/Capabilities-Limited/cvfpu.git
 [submodule "core/cache_subsystem/hpdcache"]
 	path = core/cache_subsystem/hpdcache
 	url = https://github.com/Capabilities-Limited/cv-hpdcache.git
@@ -55,3 +55,6 @@
 [submodule "corev_apu/tb/tb_testRig_cheri/src/RVFI-DII-utils"]
 	path = corev_apu/tb/tb_testRig_cheri/src/RVFI-DII-utils
 	url = https://github.com/CTSRD-CHERI/RVFI-DII-utils.git
+[submodule "verif/tests/basic-rvy-tests"]
+	path = verif/tests/basic-rvy-tests
+	url = https://github.com/arichardson/basic-rvy-tests.git

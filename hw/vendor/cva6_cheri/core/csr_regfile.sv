@@ -169,6 +169,8 @@ module csr_regfile
     output logic [CVA6Cfg.REGLEN-1:0] ddc_o,
     // we are in debug mode -> that will change some decoding - EX_STAGE
     output logic debug_mode_o,
+    // we are in debug mode and should stop performance counters - PERF_COUNTERs
+    output logic stop_count_debug_o,
     // we are in single-step mode - COMMIT_STAGE
     output logic single_step_o,
     // Don't commit the next instruction as we've already done the single step - COMMIT_STAGE
@@ -363,6 +365,22 @@ module csr_regfile
   riscv::cbie_t mcbie_q, mcbie_d, scbie_q, scbie_d, hcbie_q, hcbie_d;
   logic mcbcfe_q, mcbcfe_d, scbcfe_q, scbcfe_d, hcbcfe_q, hcbcfe_d;
 
+  // Construct menvcfg from consistuent registers
+  logic [CVA6Cfg.XLEN-1:0] menvcfg;
+  always_comb begin
+    menvcfg = '0;
+    if (CVA6Cfg.RVU) begin
+      menvcfg = '0 | mfiom_q;
+    end
+    if (CVA6Cfg.RVZiCbom) begin
+      menvcfg[5:4] = mcbie_q;
+      menvcfg[6]   = mcbcfe_q;
+    end
+    if (CVA6Cfg.CheriPresent) begin
+      menvcfg[9] = menvcre;
+    end
+  end
+
   localparam logic [CVA6Cfg.XLEN-1:0] IsaCode = (CVA6Cfg.XLEN'(CVA6Cfg.RVA) <<  0)                // A - Atomic Instructions extension
   | (CVA6Cfg.XLEN'(CVA6Cfg.RVB) << 1)  // B - Bitmanip extension
   | (CVA6Cfg.XLEN'(CVA6Cfg.RVC) << 2)  // C - Compressed extension
@@ -379,8 +397,8 @@ module csr_regfile
   | (CVA6Cfg.XLEN'(CVA6Cfg.RVY) << 24)  // Y - CapabilitY extension present
   | ((CVA6Cfg.XLEN == 64 ? 2 : 1) << CVA6Cfg.XLEN - 2);  // MXL
 
-  assign pmpcfg_o = pmpcfg_q[(CVA6Cfg.NrPMPEntries > 0 ? CVA6Cfg.NrPMPEntries - 1 : 0):0];
-  assign pmpaddr_o = pmpaddr_q[(CVA6Cfg.NrPMPEntries > 0 ? CVA6Cfg.NrPMPEntries - 1 : 0):0];
+  assign pmpcfg_o = pmpcfg_q[(CVA6Cfg.NrPMPEntries>0?CVA6Cfg.NrPMPEntries-1 : 0):0];
+  assign pmpaddr_o = pmpaddr_q[(CVA6Cfg.NrPMPEntries>0?CVA6Cfg.NrPMPEntries-1 : 0):0];
 
   assign pcc = cva6_cheri_pkg::cap_reg_t'(pc_i);
 
@@ -738,7 +756,8 @@ module csr_regfile
         if (CVA6Cfg.RVS) csr_rdata = medeleg_q;
         else read_access_exception = 1'b1;
         riscv::CSR_MIDELEG:
-        if (CVA6Cfg.RVS) csr_rdata = mideleg_q;
+        if (CVA6Cfg.RVS)
+          csr_rdata = (CVA6Cfg.RVH) ? mideleg_q | HS_DELEG_INTERRUPTS[CVA6Cfg.XLEN-1:0] : mideleg_q;
         else read_access_exception = 1'b1;
         riscv::CSR_MIE: csr_rdata = mie_q;
         riscv::CSR_MTVEC: begin
@@ -785,17 +804,7 @@ module csr_regfile
         else read_access_exception = 1'b1;
         riscv::CSR_MIP: csr_rdata = mip_q;
         riscv::CSR_MENVCFG: begin
-          csr_rdata = '0;
-          if (CVA6Cfg.RVU) begin
-            csr_rdata = '0 | mfiom_q;
-          end
-          if (CVA6Cfg.RVZiCbom) begin
-            csr_rdata[5:4] = mcbie_q;
-            csr_rdata[6]   = mcbcfe_q;
-          end
-          if (CVA6Cfg.CheriPresent) begin
-            csr_rdata[9] = menvcre;
-          end
+          csr_rdata = menvcfg;
           if (!CVA6Cfg.RVU && !CVA6Cfg.RVZiCbom && !CVA6Cfg.CheriPresent) begin
             read_access_exception = 1'b1;
           end
@@ -1038,6 +1047,7 @@ module csr_regfile
 
           // if index is not even and XLEN==64, raise exception
           if (CVA6Cfg.XLEN == 64 && index[0] == 1'b1) read_access_exception = 1'b1;
+          else if (CVA6Cfg.NrPMPEntries == 0) read_access_exception = 1'b1;
           else begin
             // The following line has no effect. It's here just to prevent the synthesizer from crashing
             if (CVA6Cfg.XLEN == 64) index = (index >> 1) << 1;
@@ -1111,13 +1121,17 @@ module csr_regfile
                 riscv::CSR_PMPADDR63: begin
           // index is calculated using PMPADDR0 as the offset
           automatic logic [11:0] index = csr_addr.address[11:0] - riscv::CSR_PMPADDR0;
-          // Important: we only support granularity 8 bytes (G=1)
-          // -> last bit of pmpaddr must be set 0/1 based on the mode:
-          // NA4, NAPOT: 1
-          // TOR, OFF:   0
-          if (pmpcfg_q[index].addr_mode[1] == 1'b1)
-            csr_rdata = {pmpaddr_q[index][CVA6Cfg.PLEN-3:1], 1'b1};
-          else csr_rdata = {pmpaddr_q[index][CVA6Cfg.PLEN-3:1], 1'b0};
+          if (CVA6Cfg.NrPMPEntries == 0) begin
+            read_access_exception = 1'b1;
+          end else begin
+            // Important: we only support granularity 8 bytes (G=1)
+            // -> last bit of pmpaddr must be set 0/1 based on the mode:
+            // NA4, NAPOT: 1
+            // TOR, OFF:   0
+            if (pmpcfg_q[index].addr_mode[1] == 1'b1)
+              csr_rdata = {pmpaddr_q[index][CVA6Cfg.PLEN-3:1], 1'b1};
+            else csr_rdata = {pmpaddr_q[index][CVA6Cfg.PLEN-3:1], 1'b0};
+          end
         end
         riscv::CSR_DDC:
         if (CVA6Cfg.CheriPresent) begin
@@ -1194,9 +1208,10 @@ module csr_regfile
     // --------------------
     cycle_d         = cycle_q;
     instret_d       = instret_q;
-    if (!(CVA6Cfg.DebugEn && debug_mode_q)) begin
+    if (!(stop_count_debug_o)) begin
       // increase instruction retired counter
       for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+        // Check ex_i low so exceptions and ebreaks do not count, even with stopcount 0 (the spec is slightly unclear)
         if (commit_ack_i[i] && !ex_i.valid && (!CVA6Cfg.PerfCounterEn || (CVA6Cfg.PerfCounterEn && !mcountinhibit_q[2])))
           instret++;
       end
@@ -1319,6 +1334,8 @@ module csr_regfile
     scbcfe_d               = scbcfe_q;
     hcbcfe_d               = hcbcfe_q;
 
+    scontext_d             = scontext_q;
+
     // trigger module defaults
     tdata1_to_tm           = '0;
     tdata2_to_tm           = '0;
@@ -1396,8 +1413,21 @@ module csr_regfile
             dcsr_d.xdebugver = 4'h4;
             // currently not supported
             dcsr_d.nmip      = 1'b0;
-            dcsr_d.stopcount = 1'b0;
             dcsr_d.stoptime  = 1'b0;
+            // dcsr.prv is WARL over supported privilege modes
+            // preserve the previous value on an unsupported write
+            if (dcsr_d.prv != riscv::PRIV_LVL_M &&
+                !(CVA6Cfg.RVS && dcsr_d.prv == riscv::PRIV_LVL_S)  &&
+                !(CVA6Cfg.RVU && dcsr_d.prv == riscv::PRIV_LVL_U)) begin
+              dcsr_d.prv = dcsr_q.prv;
+            end
+            // dcsr.v is WARL: clear it without H or when DRET returns to M-mode
+            if (!CVA6Cfg.RVH || dcsr_d.prv == riscv::PRIV_LVL_M) dcsr_d.v = 1'b0;
+            // dcsr.cause is written by hardware only, preserve on a software write
+            dcsr_d.cause = dcsr_q.cause;
+            // reserved fields are hardwired to zero
+            dcsr_d.zero1 = 1'b0;
+            dcsr_d.zero2 = '0;
           end else begin
             update_access_exception = 1'b1;
           end
@@ -1736,7 +1766,7 @@ module csr_regfile
                 2'b00:   scbie_d = riscv::CBIE_ILLEGAL;
                 2'b01:   scbie_d = riscv::CBIE_FLUSH;
                 2'b11:   scbie_d = riscv::CBIE_INVAL;
-                default: scbie_d = riscv::CBIE_RSVD;
+                default: scbie_d = scbie_q;
               endcase
               scbcfe_d = csr_wdata[6];
             end
@@ -1819,7 +1849,7 @@ module csr_regfile
         end
         riscv::CSR_HTVAL: begin
           if (CVA6Cfg.RVH) begin
-            htval_d = csr_wdata;
+            htval_d = {{CVA6Cfg.XLEN - CVA6Cfg.GPLEN + 2{1'b0}}, csr_wdata[CVA6Cfg.GPLEN-3:0]};
           end else begin
             update_access_exception = 1'b1;
           end
@@ -1848,10 +1878,11 @@ module csr_regfile
               hgatp[1:0] = 2'b0;
               // only make VMID_LEN - 1 bit stick, that way software can figure out how many VMID bits are supported
               hgatp.vmid = hgatp.vmid & {{(CVA6Cfg.VMIDW - CVA6Cfg.VMID_WIDTH) {1'b0}}, {CVA6Cfg.VMID_WIDTH{1'b1}}};
-              // only update if we actually support this mode
-              if (config_pkg::vm_mode_t'(hgatp.mode) == config_pkg::ModeOff ||
-                            config_pkg::vm_mode_t'(hgatp.mode) == CVA6Cfg.MODE_SV)
-                hgatp_d = hgatp;
+              // Preserve the current mode if the written mode is unsupported.
+              if (config_pkg::vm_mode_t'(hgatp.mode) != config_pkg::ModeOff &&
+                  config_pkg::vm_mode_t'(hgatp.mode) != CVA6Cfg.MODE_SV)
+                hgatp.mode = hgatp_q.mode;
+              hgatp_d = hgatp;
             end
             // changing the mode can have side-effects on address translation (e.g.: other instructions), re-fetch
             // the next instruction by executing a flush
@@ -1868,7 +1899,7 @@ module csr_regfile
                 2'b00:   hcbie_d = riscv::CBIE_ILLEGAL;
                 2'b01:   hcbie_d = riscv::CBIE_FLUSH;
                 2'b11:   hcbie_d = riscv::CBIE_INVAL;
-                default: hcbie_d = riscv::CBIE_RSVD;
+                default: hcbie_d = hcbie_q;
               endcase
               hcbcfe_d = csr_wdata[6];
             end
@@ -1898,7 +1929,11 @@ module csr_regfile
             mstatus_d.tw   = riscv::Off;
             mstatus_d.mprv = riscv::Off;
           end
-          if ((!CVA6Cfg.RVH & mstatus_d.mpp == riscv::PRIV_LVL_HS) |
+          if (!CVA6Cfg.RVH) begin
+            mstatus_d.mpv = 1'b0;
+            mstatus_d.gva = 1'b0;
+          end
+          if ((mstatus_d.mpp == riscv::PRIV_LVL_HS) |
               (!CVA6Cfg.RVS & mstatus_d.mpp == riscv::PRIV_LVL_S) |
               (!CVA6Cfg.RVU & mstatus_d.mpp == riscv::PRIV_LVL_U)) begin
             mstatus_d.mpp = mstatus_q.mpp;
@@ -1910,6 +1945,8 @@ module csr_regfile
           mstatus_d.wpri2 = 1'b0;
           mstatus_d.wpri0 = 1'b0;
           mstatus_d.ube   = 1'b0;  // CVA6 is little-endian
+          mstatus_d.sbe   = 1'b0;  // CVA6 is little-endian
+          mstatus_d.mbe   = 1'b0;  // CVA6 is little-endian
           // this register has side-effects on other registers, flush the pipeline
           flush_o         = 1'b1;
         end
@@ -1929,6 +1966,7 @@ module csr_regfile
                              (1 << riscv::ST_ADDR_MISALIGNED) |
                              (1 << riscv::ST_ACCESS_FAULT) |
                              (1 << riscv::ENV_CALL_UMODE) |
+                             (1 << riscv::ENV_CALL_SMODE) |
                              ((CVA6Cfg.RVH ? 1 : 0) << riscv::ENV_CALL_VSMODE) |
                              (1 << riscv::INSTR_PAGE_FAULT) |
                              (1 << riscv::LOAD_PAGE_FAULT) |
@@ -2050,7 +2088,8 @@ module csr_regfile
         if (CVA6Cfg.RVH) mtinst_d = {{CVA6Cfg.XLEN - 32{1'b0}}, csr_wdata[31:0]};
         else update_access_exception = 1'b1;
         riscv::CSR_MTVAL2:
-        if (CVA6Cfg.RVH) mtval2_d = csr_wdata;
+        if (CVA6Cfg.RVH)
+          mtval2_d = {{CVA6Cfg.XLEN - CVA6Cfg.GPLEN + 2{1'b0}}, csr_wdata[CVA6Cfg.GPLEN-3:0]};
         else update_access_exception = 1'b1;
         riscv::CSR_MIP: begin
           if (CVA6Cfg.RVH) begin
@@ -2078,7 +2117,7 @@ module csr_regfile
               2'b00:   mcbie_d = riscv::CBIE_ILLEGAL;
               2'b01:   mcbie_d = riscv::CBIE_FLUSH;
               2'b11:   mcbie_d = riscv::CBIE_INVAL;
-              default: mcbie_d = riscv::CBIE_RSVD;
+              default: mcbie_d = mcbie_q;
             endcase
             mcbcfe_d = csr_wdata[6];
           end
@@ -2234,6 +2273,7 @@ module csr_regfile
 
           // if index is not even and XLEN==64, raise exception
           if (CVA6Cfg.XLEN == 64 && index[0] == 1'b1) update_access_exception = 1'b1;
+          else if (CVA6Cfg.NrPMPEntries == 0) update_access_exception = 1'b1;
           else begin
             for (int i = 0; i < CVA6Cfg.XLEN / 8; i++) begin
               if (!pmpcfg_q[index*4+i].locked) pmpcfg_d[index*4+i] = csr_wdata[i*8+:8];
@@ -2306,9 +2346,19 @@ module csr_regfile
                 riscv::CSR_PMPADDR63: begin
           // index is calculated using PMPADDR0 as the offset
           automatic logic [11:0] index = csr_addr.address[11:0] - riscv::CSR_PMPADDR0;
-          // check if the entry or the entry above is locked
-          if (!pmpcfg_q[index].locked && !(pmpcfg_q[index+1].locked && pmpcfg_q[index+1].addr_mode == riscv::TOR)) begin
-            pmpaddr_d[index] = csr_wdata[CVA6Cfg.PLEN-3:0];
+          if (CVA6Cfg.NrPMPEntries == 0) begin
+            update_access_exception = 1'b1;
+          end else begin
+            // check if the entry or the entry above is locked
+            if (!pmpcfg_q[index].locked) begin
+              if (index < 63) begin
+                if (!(pmpcfg_q[index+1].locked && pmpcfg_q[index+1].addr_mode == riscv::TOR)) begin
+                  pmpaddr_d[index] = csr_wdata[CVA6Cfg.PLEN-3:0];
+                end
+              end else begin
+                pmpaddr_d[index] = csr_wdata[CVA6Cfg.PLEN-3:0];
+              end
+            end
           end
         end
         riscv::CSR_DDC: begin
@@ -2360,12 +2410,12 @@ module csr_regfile
     end
     // hardwired extension registers
     if (CVA6Cfg.RVS || CVA6Cfg.RVF) begin
-      mstatus_d.sd = (mstatus_q.xs == riscv::Dirty) | (mstatus_q.fs == riscv::Dirty);
+      mstatus_d.sd = (mstatus_d.xs == riscv::Dirty) | (mstatus_d.fs == riscv::Dirty);
     end else begin
       mstatus_d.sd = riscv::Off;
     end
     if (CVA6Cfg.RVH) begin
-      vsstatus_d.sd = (vsstatus_q.xs == riscv::Dirty) | (vsstatus_q.fs == riscv::Dirty);
+      vsstatus_d.sd = (vsstatus_d.xs == riscv::Dirty) | (vsstatus_d.fs == riscv::Dirty);
     end
 
     // reserve PMPCFG bits 5 and 6 (hardwire to 0)
@@ -2451,12 +2501,12 @@ module csr_regfile
             vsepc_d = {{CVA6Cfg.XLEN - CVA6Cfg.VLEN{pc_i[CVA6Cfg.VLEN-1]}}, pc_i};
           end
           // set vstval
-          vstval_d        = (ariane_pkg::ZERO_TVAL
+          vstval_d        = ((ariane_pkg::ZERO_TVAL
                              && (ex_i.cause inside {
                              riscv::ILLEGAL_INSTR,
                              riscv::BREAKPOINT,
                              riscv::ENV_CALL_UMODE
-                             } || ex_i.cause[CVA6Cfg.XLEN-1])) ? '0 : ex_i.tval;
+                             })) || ex_i.cause[CVA6Cfg.XLEN-1]) ? '0 : ex_i.tval;
         end else begin
           // update sstatus
           mstatus_d.sie = 1'b0;
@@ -2472,16 +2522,16 @@ module csr_regfile
             sepc_d = {{CVA6Cfg.XLEN - CVA6Cfg.VLEN{pc_i[CVA6Cfg.VLEN-1]}}, pc_i};
           end
           // set mtval or stval
-          stval_d        = (ariane_pkg::ZERO_TVAL
+          stval_d        = ((ariane_pkg::ZERO_TVAL
                                   && (ex_i.cause inside {
                                     riscv::ILLEGAL_INSTR,
                                     riscv::BREAKPOINT,
                                     riscv::ENV_CALL_UMODE,
                                     riscv::ENV_CALL_SMODE,
                                     riscv::ENV_CALL_MMODE
-                                  } || ex_i.cause[CVA6Cfg.XLEN-1])) ? '0 : ex_i.tval;
+                                  })) || ex_i.cause[CVA6Cfg.XLEN-1]) ? '0 : ex_i.tval;
           if (CVA6Cfg.RVH) begin
-            htinst_d       = (ariane_pkg::ZERO_TVAL
+            htinst_d       = ((ariane_pkg::ZERO_TVAL
                               && (ex_i.cause inside {
                                 riscv::INSTR_ACCESS_FAULT,
                                 riscv::ILLEGAL_INSTR,
@@ -2492,7 +2542,7 @@ module csr_regfile
                                 riscv::INSTR_PAGE_FAULT,
                                 riscv::INSTR_GUEST_PAGE_FAULT,
                                 riscv::VIRTUAL_INSTRUCTION
-                              } || ex_i.cause[CVA6Cfg.XLEN-1])) ? '0 : {{CVA6Cfg.XLEN - 32 {1'b0}}, ex_i.tinst};
+                              })) || ex_i.cause[CVA6Cfg.XLEN-1]) ? '0 : {{CVA6Cfg.XLEN - 32 {1'b0}}, ex_i.tinst};
             hstatus_d.spvp = v_q ? priv_lvl_q[0] : hstatus_d.spvp;
             htval_d = {{CVA6Cfg.XLEN - CVA6Cfg.GPLEN + 2{1'b0}}, ex_i.tval2[CVA6Cfg.GPLEN-1:2]};
             hstatus_d.gva = ex_i.gva;
@@ -2515,14 +2565,14 @@ module csr_regfile
         end
         // set mtval or stval
         if (CVA6Cfg.TvalEn) begin
-          mtval_d        = (ariane_pkg::ZERO_TVAL
+          mtval_d        = ((ariane_pkg::ZERO_TVAL
                                     && (ex_i.cause inside {
                                       riscv::ILLEGAL_INSTR,
                                       riscv::BREAKPOINT,
                                       riscv::ENV_CALL_UMODE,
                                       riscv::ENV_CALL_SMODE,
                                       riscv::ENV_CALL_MMODE
-                                    } || ex_i.cause[CVA6Cfg.GPLEN-1])) ? '0 : ex_i.tval;
+                                    })) || ex_i.cause[CVA6Cfg.GPLEN-1]) ? '0 : ex_i.tval;
         end else begin
           mtval_d = '0;
         end
@@ -2530,7 +2580,7 @@ module csr_regfile
         if (CVA6Cfg.RVH) begin
           // save previous virtualization mode
           mstatus_d.mpv = v_q;
-          mtinst_d       = (ariane_pkg::ZERO_TVAL
+          mtinst_d       = ((ariane_pkg::ZERO_TVAL
                             && (ex_i.cause inside {
                               riscv::INSTR_ADDR_MISALIGNED,
                               riscv::INSTR_ACCESS_FAULT,
@@ -2542,7 +2592,7 @@ module csr_regfile
                               riscv::INSTR_PAGE_FAULT,
                               riscv::INSTR_GUEST_PAGE_FAULT,
                               riscv::VIRTUAL_INSTRUCTION
-                            } || ex_i.cause[CVA6Cfg.XLEN-1])) ? '0 : {{CVA6Cfg.XLEN - 32 {1'b0}}, ex_i.tinst};
+                            })) || ex_i.cause[CVA6Cfg.XLEN-1]) ? '0 : {{CVA6Cfg.XLEN - 32 {1'b0}}, ex_i.tinst};
           mstatus_d.gva = ex_i.gva;
         end
         if (CVA6Cfg.RVH) begin
@@ -2567,18 +2617,6 @@ module csr_regfile
     // 4: The hart single stepped because step was set. (priority 1)
     // we are currently not in debug mode and could potentially enter
     if (CVA6Cfg.DebugEn && !debug_mode_q) begin
-      // Save debug registers regardless of whether we are entering debug mode
-      dcsr_d.prv = priv_lvl_o;
-      // save virtualization mode bit
-      dcsr_d.v   = (!CVA6Cfg.RVH) ? 1'b0 : v_q;
-      // save PC of next this instruction e.g.: the next one to be executed
-      if (CVA6Cfg.CheriPresent) begin
-        dpc_d  = pcc;
-        dddc_d = ddc_q;
-      end else begin
-        dpc_d = {{CVA6Cfg.XLEN - CVA6Cfg.VLEN{pc_i[CVA6Cfg.VLEN-1]}}, pc_i[CVA6Cfg.VLEN-1:0]};
-      end
-
       // trigger module fired
       if (CVA6Cfg.SDTRIG && debug_from_trigger) begin
         debug_mode_d = 1'b1;
@@ -2587,24 +2625,29 @@ module csr_regfile
 
       // caused by a breakpoint
       if (ex_i.valid && ex_i.cause == riscv::BREAKPOINT) begin
+        automatic logic do_ebreak;
+        do_ebreak = 1'b0;
         // check that we actually want to enter debug depending on the privilege level we are currently in
         unique case (priv_lvl_o)
           riscv::PRIV_LVL_M: begin
-            debug_mode_d = dcsr_q.ebreakm;
+            do_ebreak = dcsr_q.ebreakm;
           end
           riscv::PRIV_LVL_S: begin
             if (CVA6Cfg.RVS) begin
-              debug_mode_d = (CVA6Cfg.RVH && v_q) ? dcsr_q.ebreakvs : dcsr_q.ebreaks;
+              do_ebreak = (CVA6Cfg.RVH && v_q) ? dcsr_q.ebreakvs : dcsr_q.ebreaks;
             end
           end
           riscv::PRIV_LVL_U: begin
             if (CVA6Cfg.RVU) begin
-              debug_mode_d = (CVA6Cfg.RVH && v_q) ? dcsr_q.ebreakvu : dcsr_q.ebreaku;
+              do_ebreak = (CVA6Cfg.RVH && v_q) ? dcsr_q.ebreakvu : dcsr_q.ebreaku;
             end
           end
           default: ;
         endcase
-        dcsr_d.cause = ariane_pkg::CauseBreakpoint;
+        if (do_ebreak) begin
+          debug_mode_d = 1'b1;
+          dcsr_d.cause = ariane_pkg::CauseBreakpoint;
+        end
       end
 
       // we've got a debug request
@@ -2615,8 +2658,9 @@ module csr_regfile
         dcsr_d.cause = ariane_pkg::CauseRequest;
       end
 
-      // single step enable and we just retired an instruction
-      if (dcsr_q.step && commit_ack_i[0]) begin
+      // single step enable and we just retired an instruction or took an exception
+      // This is the first instruction after a resume, so no risk it was dropped.
+      if (dcsr_q.step && (commit_ack_i[0] || ex_i.valid)) begin
         single_step_done_d = 1'b1;
       end
 
@@ -2628,6 +2672,17 @@ module csr_regfile
 
       // If we have entered debug mode for any of the above reasons
       if (debug_mode_d) begin
+        dcsr_d.prv = priv_lvl_o;
+        // save virtualization mode bit
+        dcsr_d.v   = (!CVA6Cfg.RVH) ? 1'b0 : v_q;
+        // save PC of next this instruction e.g.: the next one to be executed
+        if (CVA6Cfg.CheriPresent) begin
+          dpc_d  = pcc;
+          dddc_d = ddc_q;
+        end else begin
+          dpc_d = {{CVA6Cfg.XLEN - CVA6Cfg.VLEN{pc_i[CVA6Cfg.VLEN-1]}}, pc_i[CVA6Cfg.VLEN-1:0]};
+        end
+
         // redirect fetch
         set_debug_pc_o.valid = 1'b1;
         // Update DDC if we're actually entering debug mode.
@@ -2714,12 +2769,12 @@ module csr_regfile
       end
       // set mpie to 1
       mstatus_d.mpie = 1'b1;
+      if (mstatus_q.mpp != riscv::PRIV_LVL_M) mstatus_d.mprv = 1'b0;
       if (CVA6Cfg.RVH) begin
-        // set virtualization mode
-        v_d           = mstatus_q.mpv;
+        // MPV is ignored when returning to M-mode.
+        v_d = (mstatus_q.mpp == riscv::PRIV_LVL_M) ? 1'b0 : mstatus_q.mpv;
         //set mstatus mpv to false
         mstatus_d.mpv = 1'b0;
-        if (mstatus_q.mpp != riscv::PRIV_LVL_M) mstatus_d.mprv = 1'b0;
       end
     end
 
@@ -2734,12 +2789,12 @@ module csr_regfile
       mstatus_d.spp  = 1'b0;
       // set spie to 1
       mstatus_d.spie = 1'b1;
+      mstatus_d.mprv = 1'b0;
       if (CVA6Cfg.RVH) begin
         // set virtualization mode
-        v_d            = hstatus_q.spv;
+        v_d           = hstatus_q.spv;
         //set hstatus spv to false
-        hstatus_d.spv  = 1'b0;
-        mstatus_d.mprv = 1'b0;
+        hstatus_d.spv = 1'b0;
       end
     end
 
@@ -2767,7 +2822,7 @@ module csr_regfile
         priv_lvl_d = riscv::priv_lvl_t'(dcsr_q.prv);
         if (CVA6Cfg.RVH) begin
           // restore the previous virtualization mode
-          v_d = dcsr_q.v;
+          v_d = (dcsr_q.prv == riscv::PRIV_LVL_M) ? 1'b0 : dcsr_q.v;
         end
         if (CVA6Cfg.CheriPresent) begin
           ddc_d = dddc_q;
@@ -2873,7 +2928,7 @@ module csr_regfile
         // counter address range is C00 to C1F
         if (CVA6Cfg.RVZihpm) begin
           if (csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3 : riscv::CSR_HPM_COUNTER_31]} |
-              csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3H : riscv::CSR_HPM_COUNTER_31H]}) begin
+              (CVA6Cfg.IS_XLEN32 && csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3H : riscv::CSR_HPM_COUNTER_31H]})) begin
             if (curr_priv == riscv::PRIV_LVL_S && CVA6Cfg.RVS) begin
               virtual_privilege_violation = v_q & mcounteren_q[sel_cnt_en] & ~hcounteren_q[sel_cnt_en];
               privilege_violation = ~mcounteren_q[sel_cnt_en];
@@ -2891,7 +2946,7 @@ module csr_regfile
         end
         if (CVA6Cfg.RVZicntr) begin
           if (csr_addr_i inside {[riscv::CSR_CYCLE : riscv::CSR_INSTRET]} |
-              csr_addr_i inside {[riscv::CSR_CYCLEH : riscv::CSR_INSTRETH]}) begin
+              (CVA6Cfg.IS_XLEN32 && csr_addr_i inside {[riscv::CSR_CYCLEH : riscv::CSR_INSTRETH]})) begin
             if (curr_priv == riscv::PRIV_LVL_S && CVA6Cfg.RVS) begin
               virtual_privilege_violation = v_q & mcounteren_q[sel_cnt_en] & ~hcounteren_q[sel_cnt_en];
               privilege_violation = ~mcounteren_q[sel_cnt_en];
@@ -2927,7 +2982,7 @@ module csr_regfile
         // counter address range is C00 to C1F
         if (CVA6Cfg.RVZihpm) begin
           if (csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3 : riscv::CSR_HPM_COUNTER_31]} |
-              csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3H : riscv::CSR_HPM_COUNTER_31H]}) begin
+              (CVA6Cfg.IS_XLEN32 && csr_addr_i inside {[riscv::CSR_HPM_COUNTER_3H : riscv::CSR_HPM_COUNTER_31H]})) begin
             if (priv_lvl_o == riscv::PRIV_LVL_S && CVA6Cfg.RVS) begin
               privilege_violation = ~mcounteren_q[csr_addr_i[4:0]];
             end else if (priv_lvl_o == riscv::PRIV_LVL_U && CVA6Cfg.RVU) begin
@@ -2939,7 +2994,7 @@ module csr_regfile
         end
         if (CVA6Cfg.RVZicntr) begin
           if (csr_addr_i inside {[riscv::CSR_CYCLE : riscv::CSR_INSTRET]} |
-              csr_addr_i inside {[riscv::CSR_CYCLEH : riscv::CSR_INSTRETH]}) begin
+              (CVA6Cfg.IS_XLEN32 && csr_addr_i inside {[riscv::CSR_CYCLEH : riscv::CSR_INSTRETH]})) begin
             if (priv_lvl_o == riscv::PRIV_LVL_S && CVA6Cfg.RVS) begin
               privilege_violation = ~mcounteren_q[csr_addr_i[4:0]];
             end else if (priv_lvl_o == riscv::PRIV_LVL_U && CVA6Cfg.RVU) begin
@@ -3026,7 +3081,7 @@ module csr_regfile
       wfi_d = 1'b0;
       // or alternatively if there is no exception pending and we are not in debug mode wait here
       // for the interrupt
-    end else if (((CVA6Cfg.DebugEn && !debug_mode_q) && csr_op_i == WFI && !ex_i.valid) || (!CVA6Cfg.DebugEn && csr_op_i == WFI && !ex_i.valid)) begin
+    end else if (((CVA6Cfg.DebugEn && !debug_mode_q && !dcsr_q.step) && csr_op_i == WFI && !ex_i.valid) || (!CVA6Cfg.DebugEn && csr_op_i == WFI && !ex_i.valid)) begin
       wfi_d = 1'b1;
     end
   end
@@ -3061,7 +3116,7 @@ module csr_regfile
       if (CVA6Cfg.CheriPresent) begin
         trap_vector_base_o = cva6_cheri_pkg::set_cap_reg_addr(
           REG_ROOT,
-          CVA6Cfg.DmBaseAddress[CVA6Cfg.VLEN-1:0] + (commit_instr_i.int_mode ? CVA6Cfg.ExceptionAddress[CVA6Cfg.VLEN-1:0] : CVA6Cfg.ExceptionCapModeAddress[CVA6Cfg.VLEN-1:0])
+          CVA6Cfg.DmBaseAddress[CVA6Cfg.VLEN-1:0] + (commit_instr_i.int_mode ? CVA6Cfg.ExceptionIntModeAddress[CVA6Cfg.VLEN-1:0] : CVA6Cfg.ExceptionCapModeAddress[CVA6Cfg.VLEN-1:0])
         );
         trap_vector_base_o = cva6_cheri_pkg::set_cap_reg_int_mode(trap_vector_base_o, 1'b0);
       end else begin
@@ -3214,6 +3269,7 @@ module csr_regfile
   // determine if mprv needs to be considered if in debug mode
   assign mprv = (CVA6Cfg.DebugEn && debug_mode_q && !dcsr_q.mprven) ? 1'b0 : mstatus_q.mprv;
   assign debug_mode_o = CVA6Cfg.DebugEn ? debug_mode_q : 1'b0;
+  assign stop_count_debug_o = CVA6Cfg.DebugEn ? debug_mode_q && dcsr_q.stopcount : 1'b0;
   assign single_step_o = CVA6Cfg.DebugEn ? dcsr_q.step : 1'b0;
   assign mcountinhibit_o = {{29 - MHPMCounterNum{1'b0}}, mcountinhibit_q};
 
@@ -3231,13 +3287,13 @@ module csr_regfile
         jvt_q <= '0;
       end
       // debug signals
+      debug_mode_q <= 1'b0;
       if (CVA6Cfg.DebugEn) begin
-        debug_mode_q       <= 1'b0;
-        dcsr_q             <= '{xdebugver: 4'h4, prv: riscv::PRIV_LVL_M, default: '0};
-        dpc_q              <= REG_ROOT;
-        dddc_q             <= REG_NULL;
-        dscratch0_q        <= REG_NULL;
-        dscratch1_q        <= REG_NULL;
+        dcsr_q <= '{xdebugver: 4'h4, prv: riscv::PRIV_LVL_M, stopcount: 1'b1, default: '0};
+        dpc_q <= REG_ROOT;
+        dddc_q <= REG_NULL;
+        dscratch0_q <= REG_NULL;
+        dscratch1_q <= REG_NULL;
         single_step_done_q <= 1'b0;
       end
       // machine mode registers
@@ -3265,7 +3321,7 @@ module csr_regfile
       // supervisor mode registers
       if (CVA6Cfg.RVS) begin
         medeleg_q <= {CVA6Cfg.XLEN{1'b0}};
-        mideleg_q <= {CVA6Cfg.XLEN{1'b0}};
+        mideleg_q <= (CVA6Cfg.RVH) ? CVA6Cfg.XLEN'(HS_DELEG_INTERRUPTS[CVA6Cfg.XLEN-1:0]) : {CVA6Cfg.XLEN{1'b0}};
         sepc_q <= REG_ROOT;
         scause_q <= {CVA6Cfg.XLEN{1'b0}};
         stvec_q <= REG_ROOT;
@@ -3572,7 +3628,7 @@ module csr_regfile
   assign rvfi_csr_o.mepc_q = mepc_q;
   assign rvfi_csr_o.mcause_q = mcause_q;
   assign rvfi_csr_o.mtval_q = CVA6Cfg.TvalEn ? mtval_q : '0;
-  assign rvfi_csr_o.fiom_q = mfiom_q;
+  assign rvfi_csr_o.menvcfg_q = menvcfg;
   assign rvfi_csr_o.mcountinhibit_q = mcountinhibit_q;
   assign rvfi_csr_o.cycle_q = cycle_q;
   assign rvfi_csr_o.instret_q = instret_q;

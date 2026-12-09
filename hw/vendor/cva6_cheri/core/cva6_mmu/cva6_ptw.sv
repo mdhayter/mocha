@@ -215,7 +215,7 @@ module cva6_ptw
       for (int unsigned x = 0; x < CVA6Cfg.PtLevels - 1; x++) begin
         if(((enable_g_translation_i && enable_translation_i) || (en_ld_st_g_translation_i && en_ld_st_translation_i)) && CVA6Cfg.RVH) begin
           // VS + G-Translation
-          shared_tlb_update_o.is_page[x][y] = (ptw_lvl_q[y == 1 ? 0 : 1] == x);
+          shared_tlb_update_o.is_page[x][y] = (ptw_lvl_q[y==1?0 : 1] == x);
         end else if (enable_translation_i || en_ld_st_translation_i || !CVA6Cfg.RVH) begin
           // non-V, S-Translation
           shared_tlb_update_o.is_page[x][y] = y == 0 ? (ptw_lvl_q[0] == x) : 1'b0;
@@ -502,7 +502,7 @@ module cva6_ptw
                     state_d = WAIT_GRANT;
                     ptw_stage_d = S_STAGE;
                     ptw_lvl_n[0] = ptw_lvl_q[HYP_EXT];
-                    pptr = {pte.ppn[CVA6Cfg.GPPNW-1:0], gptw_pptr_q[11:0]};
+                    pptr = {pte.ppn, gptw_pptr_q[11:0]};
                     if (ptw_lvl_q[0] == 1) pptr[20:0] = gptw_pptr_q[20:0];
                     if (ptw_lvl_q[0] == 0) pptr[29:0] = gptw_pptr_q[29:0];
                     ptw_pptr_n = pptr;
@@ -552,6 +552,8 @@ module cva6_ptw
                 end
               end
 
+              if (CVA6Cfg.SvnapotEn && pte.n && !is_napot_64k) shared_tlb_update_valid = 1'b0;
+
               // if there is a misaligned page, propagate error
               if (|misaligned_page) begin
                 state_d = PROPAGATE_ERROR;
@@ -566,6 +568,7 @@ module cva6_ptw
                   if (CVA6Cfg.CheriPresent) cheri_error_d = cheri_pte_fail;
                   state_d = PROPAGATE_ERROR;
                   ptw_stage_d = G_FINAL_STAGE;
+                  shared_tlb_update_valid = 1'b0;
                 end
               end
               // this is a pointer to the next TLB level
@@ -619,10 +622,10 @@ module cva6_ptw
                   endcase
                 end else ptw_pptr_n = {pte.ppn, vaddr_lvl[0][ptw_lvl_q[0]], (CVA6Cfg.PtLevels)'(0)};
 
-                if (CVA6Cfg.RVH && (pte.a || pte.d || pte.u)) begin
+                if (pte.a || pte.d || pte.u) begin
                   state_d = PROPAGATE_ERROR;
                   if (CVA6Cfg.CheriPresent) cheri_error_d = 1'b0;
-                  ptw_stage_d = ptw_stage_q;
+                  if (CVA6Cfg.RVH) ptw_stage_d = ptw_stage_q;
                 end
 
               end
@@ -632,7 +635,7 @@ module cva6_ptw
                 if (((v_i && is_instr_ptw_q) || (ld_st_v_i && !is_instr_ptw_q)) && ptw_stage_q == S_STAGE && !((|pte.ppn[CVA6Cfg.PPNW-1:CVA6Cfg.GPPNW]) == 1'b0)) begin
                   state_d = PROPAGATE_ERROR;
                   if (CVA6Cfg.CheriPresent) cheri_error_d = 1'b0;
-                  ptw_stage_d = ptw_stage_q;
+                  ptw_stage_d = G_FINAL_STAGE;
                 end
               end
             end

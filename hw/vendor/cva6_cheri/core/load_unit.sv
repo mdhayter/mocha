@@ -173,10 +173,6 @@ module load_unit
     ldbuf_flushed_d = ldbuf_flushed_q;
     ldbuf_valid_d   = ldbuf_valid_q;
 
-    //  In case of flush, raise the flushed flag in all slots.
-    if (flush_i) begin
-      ldbuf_flushed_d = '1;
-    end
     //  Free read entry (in the case of fall-through mode, free the entry
     //  only if there is no pending load)
     if (ldbuf_r && (!LDBUF_FALLTHROUGH || !ldbuf_w)) begin
@@ -186,6 +182,15 @@ module load_unit
     if (ldbuf_w) begin
       ldbuf_flushed_d[ldbuf_windex] = 1'b0;
       ldbuf_valid_d[ldbuf_windex]   = 1'b1;
+    end
+    //  In case of flush, raise the flushed flag in all slots, including any
+    //  slot just allocated by ldbuf_w in the same cycle.  This branch must
+    //  appear after ldbuf_w so that flush_i wins the lexical priority contest
+    //  for the newly written slot; if it appeared before, a simultaneous
+    //  data_gnt would clear flushed_d[windex] back to 0 and the slot would
+    //  survive the flush, later producing a phantom valid_o writeback.
+    if (flush_i) begin
+      ldbuf_flushed_d = '1;
     end
   end
 
@@ -502,8 +507,8 @@ module load_unit
   // ---------------
   // Retire Load
   // ---------------
-  assign ldbuf_rindex = (CVA6Cfg.NrLoadBufEntries > 1) ? ldbuf_id_t'(req_port_i.data_rid) : 1'b0,
-      ldbuf_rdata = ldbuf_q[ldbuf_rindex];
+  assign ldbuf_rindex = (CVA6Cfg.NrLoadBufEntries > 1) ? ldbuf_id_t'(req_port_i.data_rid) : 1'b0;
+  assign ldbuf_rdata = ldbuf_q[ldbuf_rindex];
   if (CVA6Cfg.CheriPresent) begin
     assign ldbuf_tlb_info_rdata = ldbuf_prev_w_q && (ldbuf_rindex == ldbuf_last_id_q) ?
                                     ldbuf_tlb_info_wdata
