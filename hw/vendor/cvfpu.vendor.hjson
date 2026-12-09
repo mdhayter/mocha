@@ -4,10 +4,9 @@
 {
   name: "cvfpu",
   target_dir: "cvfpu",
-  patch_dir: "patches/cvfpu",
   upstream: {
-    url: "https://github.com/openhwgroup/cvfpu.git",
-    rev: "develop",
+    url: "https://github.com/Capabilities-Limited/cvfpu.git",
+    rev: "cva6-cheri-support",
   },
   exclude_from_upstream: [
     ".github",

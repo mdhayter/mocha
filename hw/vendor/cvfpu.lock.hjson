@@ -8,7 +8,7 @@
 {
   upstream:
   {
-    url: https://github.com/openhwgroup/cvfpu.git
-    rev: 106251e502747f17d931a20db0bdbab9e1a6c2ff
+    url: https://github.com/Capabilities-Limited/cvfpu.git
+    rev: 32c108425554841b4fc45bbc677c063c0e72dc9d
   }
 }
