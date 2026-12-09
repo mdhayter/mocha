@@ -9,6 +9,6 @@
   upstream:
   {
     url: https://github.com/Capabilities-Limited/cv-hpdcache.git
-    rev: 8924e0d7ce1430f226b6c53b63edd1ace7c47f6a
+    rev: bcb95af656ed4c2d4ed32fc8f839c0e1cb31e883
   }
 }

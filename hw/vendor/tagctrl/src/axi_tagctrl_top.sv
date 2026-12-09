@@ -9,7 +9,9 @@
 
 module axi_tagctrl_top #(
     parameter int unsigned grouping_factor = 256,
-    parameter int unsigned root_flit_bits = 4,
+    // Tag bits per root flit: a whole AXI data word, so that initialisation writes whole
+    // rows of the root cache (single ECC codewords) rather than merging into them.
+    parameter int unsigned root_flit_bits = 64,
     parameter int unsigned root_cache_ways = 4,
     parameter int unsigned root_cache_byte_size = 2048,
     parameter int unsigned leaf_flit_bits = 4,
@@ -36,8 +38,15 @@ module axi_tagctrl_top #(
     parameter int unsigned perf_counters = 0,
     /// Capability size in memory
     parameter int unsigned cap_size = 128,
-    /// Maximum concurrent AXI transactions through this module.
+    /// Maximum concurrent AXI transactions through this module; also the maximum number of
+    /// outstanding read and write transactions (each) forwarded to the tag controller.
     parameter int unsigned max_trans = 8,
+    /// Maximum outstanding read data flits (R beats) forwarded to the tag controller, and the
+    /// depth of the R buffer that holds them. Bursts are split into fragments of at most half
+    /// of this, so that a burst of any length is accepted and two fragments can be in flight.
+    /// Must be in [32, 256]: fragments of at least 16 beats never split WRAP, FIXED or
+    /// non-modifiable bursts, which the splitter would reject.
+    parameter int unsigned max_outstanding_r_flits = 64,
     /// AXI4+ATOP ID field width of the slave port.
     /// The ID field width of the master port is this parameter + 1.
     parameter int unsigned axi_id_width = 32'd6,
@@ -117,7 +126,9 @@ module axi_tagctrl_top #(
       CapSize: cap_size,
       TagWFifoDepth: TypicalDataLineBeats,
       TagAXFifoDepth: max_trans - 2,
-      TagRFifoDepth: max_trans * TypicalDataLineBeats,
+      // Hold every R flit that can be outstanding (see `axi_throttle` below), so that read data
+      // never back-pressures memory while the tag response for the oldest flits is still pending.
+      TagRFifoDepth: max_outstanding_r_flits,
       TagBFifoDepth: max_trans
   };
 
@@ -130,6 +141,7 @@ module axi_tagctrl_top #(
     axi_pkg::burst_t a_x_burst;  // AXI burst type
     axi_pkg::resp_t x_resp;  // AXI response signal, for error propagation
     logic x_last;  // Last descriptor of a burst
+    axi_pkg::len_t extra_flits;  // Tag flits spanned by req (minus 1)
     logic tagged_req;  // Request should interact with tags
     logic illegal_req;  // Request tries to directly access tags
   } desc_t;
@@ -316,6 +328,7 @@ module axi_tagctrl_top #(
   axi_tagctrl_ax #(
       .Cfg        (Cfg),
       .TagFlitBits(leaf_flit_bits),
+      .AllowFlitCrossing(1'b1),
       .desc_t     (desc_t),
       .ax_chan_t  (slv_ar_chan_t),
       .axi_addr_t (axi_addr_t)
@@ -391,6 +404,7 @@ module axi_tagctrl_top #(
   axi_tagctrl_ax #(
       .Cfg        (Cfg),
       .TagFlitBits(leaf_flit_bits),
+      .AllowFlitCrossing(1'b1),
       .desc_t     (desc_t),
       .ax_chan_t  (slv_aw_chan_t),
       .axi_addr_t (axi_addr_t)
@@ -437,10 +451,10 @@ module axi_tagctrl_top #(
       .err_o   (  /* not used */)
   );
 
-  // FIFO between tag B slave and tagctrl B master
+  // Register the tag write response before merging it with the memory response.
   prim_fifo_sync #(
       .Width            ($bits(slv_b_chan_t)),
-      .Pass             (1'b1),
+      .Pass             (1'b0),
       .Depth            (Cfg.TagBFifoDepth),
       .OutputZeroIfEmpty(1'b0)
   ) i_stream_fifo_tagc_b (
@@ -527,8 +541,8 @@ module axi_tagctrl_top #(
       .mst_resp_i (untagged_mgr_resp_i)
   );
 
-  slv_req_t  slv_req_cut;
-  slv_resp_t slv_resp_cut;
+  slv_req_t  slv_req_cut,  slv_req_isolated;
+  slv_resp_t slv_resp_cut, slv_resp_isolated;
 
   axi_cut #(
       // AXI channel structs
@@ -561,10 +575,118 @@ module axi_tagctrl_top #(
       .rst_ni,
       .slv_req_i  (slv_req_cut),  // Slave port request
       .slv_resp_o (slv_resp_cut), // Slave port response
-      .mst_req_o  (to_tagctrl_req),
-      .mst_resp_i (from_tagctrl_resp),
+      .mst_req_o  (slv_req_isolated),
+      .mst_resp_i (slv_resp_isolated),
       .isolate_i  (isolate),
       .isolated_o (isolated)
+  );
+
+  // Ordering: forward a write only while no overlapping read or write is in flight, and a read
+  // only while no overlapping write is in flight. Overlaps are detected at capability
+  // granularity, as all bytes of a capability share one tag.
+  slv_req_t  slv_req_ordered;
+  slv_resp_t slv_resp_ordered;
+
+  axi_hazard_filter #(
+      .MaxReadTxns  (max_trans),
+      .MaxWriteTxns (max_trans),
+      .AxiIdWidth   (axi_id_width),
+      .AxiAddrWidth (axi_addr_width),
+      .RegionSize   (cap_size / 8),
+      .axi_req_t    (slv_req_t),
+      .axi_resp_t   (slv_resp_t)
+  ) i_axi_hazard_filter (
+      .clk_i,
+      .rst_ni,
+      .slv_req_i  (slv_req_isolated),
+      .slv_resp_o (slv_resp_isolated),
+      .mst_req_o  (slv_req_ordered),
+      .mst_resp_i (slv_resp_ordered),
+      .backpressure_o (/* not used */)
+  );
+
+  // Split bursts into fragments of at most half the outstanding R flits, so that every read the
+  // throttle forwards fits in the R buffer (its progress guarantee for bursts larger than the
+  // credit never applies), and a fragment can be issued while the previous one drains. The
+  // hazard filter above still sees whole bursts; R last and B are merged back per burst.
+  localparam int unsigned MaxFragmentFlits = max_outstanding_r_flits / 2;
+  slv_req_t  slv_req_split;
+  slv_resp_t slv_resp_split;
+
+  slv_req_t  slv_req_splitter_in;
+  slv_resp_t slv_resp_splitter_out;
+  slv_b_chan_t split_b;
+  logic split_b_valid, split_b_ready;
+
+  // Cut the merged write response between the splitter and the hazard filter.
+  always_comb begin
+    slv_req_splitter_in = slv_req_ordered;
+    slv_req_splitter_in.b_ready = split_b_ready;
+    slv_resp_ordered = slv_resp_splitter_out;
+    slv_resp_ordered.b = split_b;
+    slv_resp_ordered.b_valid = split_b_valid;
+  end
+
+  spill_register #(
+      .T(slv_b_chan_t)
+  ) i_split_b_cut (
+      .clk_i,
+      .rst_ni,
+      .valid_i(slv_resp_splitter_out.b_valid),
+      .ready_o(split_b_ready),
+      .data_i (slv_resp_splitter_out.b),
+      .valid_o(split_b_valid),
+      .ready_i(slv_req_ordered.b_ready),
+      .data_o (split_b)
+  );
+
+  axi_burst_splitter_gran #(
+      .CutReadAlloc  (1'b1),
+      .MaxReadTxns   (max_trans),
+      .MaxWriteTxns  (max_trans),
+      .AddrWidth     (axi_addr_width),
+      .DataWidth     (axi_data_width),
+      .IdWidth       (axi_id_width),
+      .UserWidth     (axi_user_width),
+      .axi_req_t     (slv_req_t),
+      .axi_resp_t    (slv_resp_t),
+      .axi_aw_chan_t (slv_aw_chan_t),
+      .axi_w_chan_t  (w_chan_t),
+      .axi_b_chan_t  (slv_b_chan_t),
+      .axi_ar_chan_t (slv_ar_chan_t),
+      .axi_r_chan_t  (slv_r_chan_t)
+  ) i_axi_burst_splitter (
+      .clk_i,
+      .rst_ni,
+      .len_limit_i (axi_pkg::len_t'(MaxFragmentFlits - 1)),
+      .slv_req_i   (slv_req_splitter_in),
+      .slv_resp_o  (slv_resp_splitter_out),
+      .mst_req_o   (slv_req_split),
+      .mst_resp_i  (slv_resp_split)
+  );
+
+  // Limit the outstanding transactions and read data flits forwarded to the tag controller.
+  // `stream_throttle` can only express a credit of `MaxNum*Pending - 1`, hence the `+ 1`.
+  localparam int unsigned ThrottleMaxTxns = max_trans + 1;
+  localparam int unsigned ThrottleCntWidth = cf_math_pkg::idx_width(ThrottleMaxTxns);
+  localparam int unsigned ThrottleRFlitCntWidth = cf_math_pkg::idx_width(max_outstanding_r_flits + 1);
+
+  axi_throttle #(
+      .MaxNumAwPending     (ThrottleMaxTxns),
+      .MaxNumArPending     (ThrottleMaxTxns),
+      .axi_req_t           (slv_req_t),
+      .axi_rsp_t           (slv_resp_t),
+      .MaxNumRBeatsPending (max_outstanding_r_flits)
+  ) i_axi_throttle (
+      .clk_i,
+      .rst_ni,
+      .req_i           (slv_req_split),
+      .rsp_o           (slv_resp_split),
+      .req_o           (to_tagctrl_req),
+      .rsp_i           (from_tagctrl_resp),
+      .w_credit_i      (ThrottleCntWidth'(max_trans)),
+      .r_credit_i      (ThrottleCntWidth'(max_trans)),
+      .r_beat_credit_i (ThrottleRFlitCntWidth'(max_outstanding_r_flits))
   );
 
   // pragma translate_off
@@ -585,6 +707,9 @@ module axi_tagctrl_top #(
     assert_max_trans :
     assert (max_trans >= 3)
     else $fatal(1, "Parameter `max_trans` has to be >= 3 (2 descriptor registers + >=1 FIFO entry)!");
+    assert_max_outstanding_r_flits :
+    assert (max_outstanding_r_flits >= 32 && max_outstanding_r_flits <= 256)
+    else $fatal(1, "Parameter `max_outstanding_r_flits` has to be in [32, 256], so that burst fragments are 16 to 128 beats!");
     assert_tag_line_bytes :
     assert (TypicalDataLineBeats >= 1 && TypicalDataLineBytes % (axi_data_width / 8) == 0)
     else $fatal(1, "`TypicalDataLineBytes` has to be a multiple of the AXI data width in bytes!");

@@ -18,6 +18,7 @@ filesets:
       - include/common_cells/registers.svh: {is_include_file: true, include_path: include}
       # Packages.
       - rtl/cb_filter_pkg.sv
+      - rtl/cf_math_pkg.sv
       # Modules.
       - rtl/addr_decode.sv
       - rtl/binary_to_gray.sv

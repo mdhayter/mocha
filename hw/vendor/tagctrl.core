@@ -11,6 +11,7 @@ filesets:
     depend:
       - lowrisc:cosmic:hpdcache
       - pulp-platform.org::axi
+      - cosmic:pulp:capltd_axi
       - lowrisc:prim:assert
       - lowrisc:prim:fifo
       - lowrisc:prim:util

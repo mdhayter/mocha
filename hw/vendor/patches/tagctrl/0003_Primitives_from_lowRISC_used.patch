@@ -41,10 +41,10 @@ index 062c41e..a59578f 100644
  
    // way_inp assignments
 diff --git a/src/axi_tagctrl_top.sv b/src/axi_tagctrl_top.sv
-index fab4386..bbd96bc 100644
+index 88b77d9..1795c28 100644
 --- a/src/axi_tagctrl_top.sv
 +++ b/src/axi_tagctrl_top.sv
-@@ -342,22 +342,24 @@ module axi_tagctrl_top #(
+@@ -355,22 +355,24 @@ module axi_tagctrl_top #(
    );
  
    // FIFO between AR master and R master, allows DEPTH+2 (= max_trans) inflight transactions
@@ -82,7 +82,7 @@ index fab4386..bbd96bc 100644
    );
  
    axi_tagctrl_r #(
-@@ -415,41 +417,45 @@ module axi_tagctrl_top #(
+@@ -429,41 +431,45 @@ module axi_tagctrl_top #(
    );
  
    // FIFO between AW master and W master, allows DEPTH+2 (= max_trans) inflight transactions
@@ -119,14 +119,14 @@ index fab4386..bbd96bc 100644
 +      .err_o   (  /* not used */)
    );
  
-   // FIFO between tag B slave and tagctrl B master
+   // Register the tag write response before merging it with the memory response.
 -  stream_fifo #(
--      .FALL_THROUGH(1'b1),
+-      .FALL_THROUGH(1'b0),
 -      .DEPTH       (Cfg.TagBFifoDepth),
 -      .T           (slv_b_chan_t)
 +  prim_fifo_sync #(
 +      .Width            ($bits(slv_b_chan_t)),
-+      .Pass             (1'b1),
++      .Pass             (1'b0),
 +      .Depth            (Cfg.TagBFifoDepth),
 +      .OutputZeroIfEmpty(1'b0)
    ) i_stream_fifo_tagc_b (

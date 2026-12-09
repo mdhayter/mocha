@@ -40,6 +40,11 @@ SPDX-License-Identifier = "SHL-0.51"
 SPDX-FileCopyrightText = ["2014-2025 ETH Zurich and University of Bologna."]
 
 [[annotations]]
+path = ["capltd_pulp_axi/**"]
+SPDX-License-Identifier = "SHL-0.51"
+SPDX-FileCopyrightText = ["2022-2023 ETH Zurich and University of Bologna.", "2026 Capabilities Limited."]
+
+[[annotations]]
 path = ["pulp_axi_llc/**"]
 precedence = "override"
 SPDX-License-Identifier = "SHL-0.51"

@@ -1,0 +1,20 @@
+// Copyright lowRISC and contributors (COSMIC project).
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+// SPDX-License-Identifier: Apache-2.0
+
+`verilator_config
+
+// The Capabilities Limited pulp_axi additions are vendored unchanged apart from parameter names;
+// their style warnings are waived here rather than patched.
+lint_off -rule DECLFILENAME -file "*/capltd_pulp_axi/src*"
+lint_off -rule UNUSEDPARAM -file "*/capltd_pulp_axi/src/axi_burst_splitter_gran.sv"
+lint_off -rule UNUSEDSIGNAL -file "*/capltd_pulp_axi/src*"
+lint_off -rule WIDTHEXPAND -file "*/capltd_pulp_axi/src/axi_burst_splitter_gran.sv"
+lint_off -rule WIDTHTRUNC -file "*/capltd_pulp_axi/src/axi_burst_splitter_gran.sv" -match "*aligned_addr*"
+// The hazard filter leaves the full_o and empty_o unconnected; the lowRISC id_queue has
+// them, the pulp one does not.
+lint_off -rule PINMISSING -file "*/capltd_pulp_axi/src/axi_hazard_filter.sv" -match "*full_o*"
+lint_off -rule PINMISSING -file "*/capltd_pulp_axi/src/axi_hazard_filter.sv" -match "*empty_o*"
+// In the burst splitter counters, the id_queue grant depends on its pop in the same cycle; this
+// is reported as a circular path through the whole queue vector (UNOPTFLAT).
+lint_off -rule UNOPTFLAT -file "*/rtl/id_queue.sv" -match "*i_axi_burst_splitter_gran_counters.i_idq*"

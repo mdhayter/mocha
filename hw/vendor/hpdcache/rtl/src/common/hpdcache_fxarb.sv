@@ -66,7 +66,20 @@ module hpdcache_fxarb
             wait_q <= 1'b0;
             gnt_q  <= '0;
         end else begin
-            wait_q <= ~ready_i & (wait_q | (|req_i)) & ((gnt_q & req_i) != 0);
+            if (ready_i) begin
+                wait_q <= 1'b0;
+            end else begin
+                if (wait_q) begin
+                    // We need to hold wait_q high unless the requester has backed off
+                    // Backing off is not legal in AXI, but CVA6 can drop a request on
+                    // flush on its non-AXI interface that still uses this arbiter.
+                    wait_q <= ((gnt_q & req_i) != 0);
+                end else begin
+                    // New request. Note gnt_q is not yet populated for this req. We
+                    // need to wait if any request was made.
+                    wait_q <= |req_i;
+                end
+            end
             if (!ready_i && !wait_q && (|req_i)) begin
                 gnt_q <= gnt;
             end
@@ -81,6 +94,9 @@ module hpdcache_fxarb
             $onehot0(gnt_o)) else $error("arbiter: granting more than one requester");
     gnt_only_if_req: assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
             (gnt_o & req_i) == gnt_o) else $error("arbiter: gnt without req");
+    gnt_stable : assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
+            (($past(rst_ni) && !$past(ready_i)) && (|(req_i & $past(gnt_o)))) |->
+                (gnt_o == $past(gnt_o))) else $error("arbiter: gnt_o changed without ready or req backoff");
 `endif
     //  }}}
 

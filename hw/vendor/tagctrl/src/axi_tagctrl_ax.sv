@@ -11,6 +11,8 @@ module axi_tagctrl_ax #(
     parameter axi_tagctrl_pkg::tagctrl_cfg_t Cfg = axi_tagctrl_pkg::tagctrl_cfg_t'{default: '0},
     /// tag bits per flit exchanged with tag lookup engine.
     parameter int unsigned TagFlitBits = 4,
+    /// Support multi tag flits tagged requests
+    parameter bit AllowFlitCrossing = 1'b0,
     /// AXI Tag Controller descriptor type definition,
     parameter type desc_t = logic,
     /// AXI master port Ax channel type definition.
@@ -103,12 +105,14 @@ module axi_tagctrl_ax #(
   assign addr_last = ax_chan_slv_i.addr + (axi_addr_t'(1 + ax_chan_slv_i.len) << ax_chan_slv_i.size) - 1;
   localparam int unsigned FlitSpanBytes = TagFlitBits * (Cfg.CapSize / 8);
   localparam int unsigned lo = $clog2(FlitSpanBytes);
+  axi_addr_t extra_flits;
   logic crosses_flit;
-  assign crosses_flit = ax_chan_slv_i.addr[$bits(axi_addr_t)-1:lo] != addr_last[$bits(axi_addr_t)-1:lo];
+  assign extra_flits = (addr_last >> lo) - (ax_chan_slv_i.addr >> lo);
+  assign crosses_flit = extra_flits != 0;
   assign illegal_req = !ignore_tags_i
                       && ((ax_chan_slv_i.addr < tag_store_top_addr_i
                            && addr_last >= tag_store_base_addr_i)
-                          || (tagged_req && crosses_flit));
+                          || (tagged_req && crosses_flit && !AllowFlitCrossing));
   // Note: testing the start address of the access (as opposed to the end)
   // against covered_top_addr_i is sufficient as AXI accesses are at most 4K
   // and covered_top_addr_i is at worst 8K aligned (or a config error is raised)
@@ -169,6 +173,7 @@ module axi_tagctrl_ax #(
             a_x_burst: axi_pkg::BURST_INCR,
             x_resp: illegal_req ? axi_pkg::RESP_DECERR : axi_pkg::RESP_OKAY,
             x_last: 1'b1,
+            extra_flits: axi_pkg::len_t'(extra_flits),
             default: '0
         };
         load_tagc_desc = 1'b1;

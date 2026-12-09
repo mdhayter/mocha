@@ -1,0 +1,19 @@
+// Copyright lowRISC and contributors (COSMIC project).
+// Licensed under the Apache License, Version 2.0, see LICENSE for details.
+// SPDX-License-Identifier: Apache-2.0
+{
+  name: "capltd_pulp_axi",
+  target_dir: "capltd_pulp_axi",
+  patch_dir: "patches/capltd_pulp_axi",
+
+  upstream: {
+    // Capabilities Limited's additions to pulp-platform AXI, used by the tag controller (tagctrl);
+    // the same revision that cheri-cva6 RVY vendors.
+    url: "https://github.com/Capabilities-Limited/pulp_axi.git",
+    rev: "5a8d7c2df62a34af33625ed69730663e756bfa17",
+  },
+
+  exclude_from_upstream: [
+    "Bender.yml",
+  ],
+}

@@ -1,0 +1,20 @@
+diff --git a/axi.core b/axi.core
+index c03eeed..5fc7582 100644
+--- a/axi.core
++++ b/axi.core
+@@ -16,7 +16,6 @@ filesets:
+       - src/axi_intf.sv
+       # Level 2
+       - src/axi_atop_filter.sv
+-      - src/axi_burst_splitter_gran.sv
+       - src/axi_burst_unwrap.sv
+       - src/axi_cdc_dst.sv
+       - src/axi_cdc_src.sv
+@@ -48,7 +47,6 @@ filesets:
+       - src/axi_rw_split.sv
+       - src/axi_serializer.sv
+       - src/axi_slave_compare.sv
+-      - src/axi_throttle.sv
+       - src/axi_to_detailed_mem.sv
+       # Level 3
+       - src/axi_burst_splitter.sv

@@ -9,6 +9,6 @@
   upstream:
   {
     url: https://github.com/Capabilities-Limited/axi_cheri_tagcontroller.git
-    rev: 30d9d6981c507ae8a3e422c2d6323db0ede549c2
+    rev: 737133497fd243148175b772fa70e5c4d03e32a3
   }
 }
