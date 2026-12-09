@@ -15,6 +15,19 @@
         reg = <0x0 0x80000000 0x0 0x3f800000>; // (1 GiB - 8 MiB)
     };
 
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        // The SRAM, for the USB host's descriptors and buffers: the core caches DRAM but not
+        // SRAM, and it can't flush its data cache for DMA.
+        usb_sram: usb-sram@10000000 {
+            reg = <0x0 0x10000000 0x0 0x20000>; // 128 KiB
+            no-map;
+        };
+    };
+
     cpus {
         #address-cells = <1>;
         #size-cells = <0>;
@@ -46,6 +59,14 @@
             compatible = "lowrisc,eth-v1";
             reg = <0x0 0x30000000 0x0 0x6040>;
             interrupts-extended = <&plic 31>; // Ethernet is PLIC interrupt source 31
+        };
+
+        // USB 1.1 host (OHCI) on the Genesys 2's TUSB1210 PHY
+        usb@30010000 {
+            compatible = "generic-ohci";
+            reg = <0x0 0x30010000 0x0 0x1000>;
+            interrupts-extended = <&plic 30>; // USB host is PLIC interrupt source 30
+            memory-region = <&usb_sram>; // OHCI local memory (all DMA through the SRAM)
         };
 
         gpio: gpio@40000000 {
