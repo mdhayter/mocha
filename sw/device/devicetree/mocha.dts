@@ -20,9 +20,11 @@
         #size-cells = <2>;
         ranges;
 
-        // The SRAM, for the USB host's descriptors and buffers: the core caches DRAM but not
-        // SRAM, and it can't flush its data cache for DMA.
+        // The SRAM, for the USB host's descriptors: the core caches DRAM but not SRAM. It has
+        // Zicbom to clean and invalidate the data cache around DMA buffers, but no Svpbmt, so
+        // coherent allocations (the HCCA, EDs and TDs) come from this uncached pool.
         usb_sram: usb-sram@10000000 {
+            compatible = "shared-dma-pool";
             reg = <0x0 0x10000000 0x0 0x20000>; // 128 KiB
             no-map;
         };
@@ -37,7 +39,8 @@
             compatible = "riscv";
             device_type = "cpu";
             reg = <0>;
-            riscv,isa = "rv64imac_zcheripurecap_zcherihybrid_zicsr_zifencei";
+            riscv,isa = "rv64imafdc_zcheripurecap_zcherihybrid_zicbom_zicsr_zifencei";
+            riscv,cbom-block-size = <64>; // the HPDCache line
             mmu-type = "riscv,sv39";
             status = "okay";
 
@@ -66,7 +69,8 @@
             compatible = "generic-ohci";
             reg = <0x0 0x30010000 0x0 0x1000>;
             interrupts-extended = <&plic 30>; // USB host is PLIC interrupt source 30
-            memory-region = <&usb_sram>; // OHCI local memory (all DMA through the SRAM)
+            memory-region = <&usb_sram>; // coherent allocations (descriptors) from the SRAM
+            dma-noncoherent; // URB buffers in DRAM, with Zicbom cache maintenance
         };
 
         gpio: gpio@40000000 {
