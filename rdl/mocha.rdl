@@ -16,6 +16,7 @@
 `include "ip/spi_host.rdl"
 `include "ip/top_port_interface.rdl"
 `include "../hw/vendor/uart_16550/hw/ip/uart16550/rdl/uart16550_main.rdl"
+`include "ip/usb_ohci.rdl"
 `include "ip/udp.rdl"
 
 addrmap reserved { external mem {mementries = 0x10000; memwidth=8;}dummy_space;};
@@ -38,6 +39,8 @@ addrmap top_mocha {
   top_port_interface TOP_PORT_INTERFACE[1] @ 0x2003_0000 += 0x10000;
 
   ethernet ETHERNET[1] @ 0x3000_0000 += 0x10000;
+
+  usb_ohci USB_OHCI[1] @ 0x3001_0000 += 0x10000;
 
   gpio GPIO[1] @ 0x4000_0000 += 0x10000;
 

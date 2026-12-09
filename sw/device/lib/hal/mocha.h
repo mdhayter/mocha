@@ -22,6 +22,7 @@
 #include "hal/timer.h"
 #include "hal/top_port_interface.h"
 #include "hal/uart.h"
+#include "hal/usb_ohci.h"
 
 /* System clock period in nanoseconds (20 ns) */
 #define SYSCLK_NS (20)
@@ -49,6 +50,7 @@ mailbox_t mocha_system_mailbox(void);
 top_port_interface_t mocha_system_top_port_interface(void);
 ethernet_t mocha_system_ethernet(void);
 void *mocha_system_rest_of_chip(void);
+usb_ohci_t mocha_system_usb_ohci(void);
 gpio_t mocha_system_gpio(void);
 clkmgr_t mocha_system_clkmgr(void);
 rstmgr_t mocha_system_rstmgr(void);
