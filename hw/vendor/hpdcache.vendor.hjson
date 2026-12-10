@@ -8,7 +8,7 @@
 
   upstream: {
     url: "https://github.com/Capabilities-Limited/cv-hpdcache.git",
-    rev: "cva6-zcheri-support",
+    rev: "19a066658ab4dbca8ef0e1f6feccbb2465218f0f", // pinned by the tag controller timing-area branch
   },
 
   exclude_from_upstream: [

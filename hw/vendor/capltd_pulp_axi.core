@@ -14,6 +14,7 @@ filesets:
     files:
       - capltd_pulp_axi/src/stream_throttle.sv # not in lowrisc:common_cells (common_cells 1.40)
       - capltd_pulp_axi/src/axi_throttle.sv
+      - capltd_pulp_axi/src/axi_id_queue.sv # id_queue, or a compact queue for small tables
       - capltd_pulp_axi/src/axi_hazard_filter.sv
       - capltd_pulp_axi/src/axi_burst_splitter_gran.sv
     file_type: systemVerilogSource

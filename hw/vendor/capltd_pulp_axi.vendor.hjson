@@ -8,9 +8,9 @@
 
   upstream: {
     // Capabilities Limited's additions to pulp-platform AXI, used by the tag controller (tagctrl);
-    // the same revision that cheri-cva6 RVY vendors.
+    // the revision the tag controller timing-area branch (a333cd2) pins.
     url: "https://github.com/Capabilities-Limited/pulp_axi.git",
-    rev: "5a8d7c2df62a34af33625ed69730663e756bfa17",
+    rev: "cb202fe39fc4e2e0932f492720af453483b4b9e8",
   },
 
   exclude_from_upstream: [
