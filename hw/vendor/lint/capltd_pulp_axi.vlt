@@ -18,3 +18,8 @@ lint_off -rule PINMISSING -file "*/capltd_pulp_axi/src/axi_hazard_filter.sv" -ma
 // In the burst splitter counters, the id_queue grant depends on its pop in the same cycle; this
 // is reported as a circular path through the whole queue vector (UNOPTFLAT).
 lint_off -rule UNOPTFLAT -file "*/rtl/id_queue.sv" -match "*i_axi_burst_splitter_gran_counters.i_idq*"
+// From pulp_axi cb202fe (paired burst splitter, one split slot per direction): the paired
+// splitter's B response feeds the AW throttle's rsp_ready_i, and Verilator reports a circular
+// path through the whole req/resp structs and the Verilator DRAM model (UNOPTFLAT). Vivado's
+// LUTLP DRC checks the FPGA build for a real loop.
+lint_off -rule UNOPTFLAT -file "*/capltd_pulp_axi/src/stream_throttle.sv" -match "*i_stream_throttle_aw.rsp_ready_i*"
